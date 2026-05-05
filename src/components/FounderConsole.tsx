@@ -82,7 +82,7 @@ export function FounderConsole() {
     );
 
     return { hitCount, activeTracks, density, muted, soloed, fxEnabled, automation, macros, readiness };
-  }, [chain.length, current, master.limiterOn, songMode, totalSteps, tracks]);
+  }, [chain.length, current?.automation, current?.macros.length, currentPattern, master.limiterOn, songMode, totalSteps, tracks]);
 
   const directives = useMemo(() => {
     const next: Array<{ title: string; detail: string; action: string; onClick: () => void }> = [];
