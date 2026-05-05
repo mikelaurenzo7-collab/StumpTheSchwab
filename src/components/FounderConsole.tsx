@@ -45,6 +45,8 @@ export function FounderConsole() {
   const setGeneratorOpen = useUiStore((s) => s.setGeneratorOpen);
 
   const current = patterns[currentPattern];
+  const currentAutomation = current?.automation;
+  const currentMacros = current?.macros;
 
   const session = useMemo(() => {
     const hitCount = tracks.reduce((sum, track) => sum + track.steps.filter((v) => v > 0).length, 0);
@@ -66,8 +68,8 @@ export function FounderConsole() {
         Number(track.effects.modLfoOn),
       0
     );
-    const automation = current?.automation.filter((lane) => lane.enabled).length ?? 0;
-    const macros = current?.macros.length ?? 0;
+    const automation = currentAutomation?.filter((lane) => lane.enabled).length ?? 0;
+    const macros = currentMacros?.length ?? 0;
 
     const readiness = Math.min(
       100,
@@ -82,7 +84,7 @@ export function FounderConsole() {
     );
 
     return { hitCount, activeTracks, density, muted, soloed, fxEnabled, automation, macros, readiness };
-  }, [chain.length, current?.automation, current?.macros.length, currentPattern, master.limiterOn, songMode, totalSteps, tracks]);
+  }, [chain.length, currentAutomation, currentMacros, master.limiterOn, songMode, totalSteps, tracks]);
 
   const directives = useMemo(() => {
     const next: Array<{ title: string; detail: string; action: string; onClick: () => void }> = [];
