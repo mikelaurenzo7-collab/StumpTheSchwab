@@ -25,13 +25,13 @@ const SIGNATURES: Array<{ test: RegExp; result: FriendlyError }> = [
     test: /\b503\b/i,
     result: {
       title: "Service unavailable",
-      hint: "Anthropic returned 503. Try again in a moment.",
+      hint: "The AI provider returned 503. Try again in a moment.",
     },
   },
   {
     test: /\b502\b|timeout|timed[_ ]?out|aborted|fetch failed|Failed to fetch|NetworkError/i,
     result: {
-      title: "Couldn't reach Claude",
+      title: "Couldn't reach Studio AI",
       hint: "Check your internet connection and try again.",
     },
   },
@@ -39,7 +39,7 @@ const SIGNATURES: Array<{ test: RegExp; result: FriendlyError }> = [
     test: /Did not return|Model did not/i,
     result: {
       title: "Model returned no result",
-      hint: "Sometimes Claude declines to answer. Try rewording your prompt.",
+      hint: "Sometimes the model declines to answer. Try rewording your prompt.",
     },
   },
 ];

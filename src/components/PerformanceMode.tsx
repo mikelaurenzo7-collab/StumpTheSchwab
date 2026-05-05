@@ -106,7 +106,7 @@ export function PerformanceMode() {
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold text-accent">🎲 AI Improv</p>
-            <p className="text-[10px] text-muted">Claude (Haiku) nudges one FX param every ~4 bars while playing</p>
+            <p className="text-[10px] text-muted">Studio AI nudges one FX param every ~4 bars while playing</p>
           </div>
           <button
             onClick={() => setImprovOn((v) => !v)}

@@ -86,7 +86,7 @@ export const CoverSongModal = memo(function CoverSongModal({
     setStage("covering");
     setError(null);
     try {
-      // Send only metadata for bar slices (no audio) — Claude picks indices
+      // Send only metadata for bar slices (no audio) — Studio AI picks indices
       const barMeta = analysis.barSlices
         .map((s) => ({ index: s.index, startSec: Math.round(s.startSec * 100) / 100, rms: Math.round(s.rms * 1000) / 1000 }))
         .sort((a, b) => b.rms - a.rms)
@@ -211,7 +211,7 @@ export const CoverSongModal = memo(function CoverSongModal({
           <div>
             <p className="mb-3 text-[12px] text-soft">
               Drop in any audio file. We&rsquo;ll detect tempo, key, sections, and energy contour, then
-              Claude builds a remix-ready 8-pattern arrangement using StumpTheSchwab voices —
+              Studio AI builds a remix-ready 8-pattern arrangement using StumpTheSchwab voices —
               optionally loading the most distinctive bars from the original as samples.
             </p>
             <label
@@ -286,7 +286,7 @@ export const CoverSongModal = memo(function CoverSongModal({
                 onClick={handleCover}
                 className="button-primary flex-[2] rounded-md px-3 py-2 text-[10px] font-bold uppercase tracking-wider"
               >
-                ✨ Cover with Claude
+                ✨ Cover with Studio AI
               </button>
             </div>
           </div>
@@ -296,7 +296,7 @@ export const CoverSongModal = memo(function CoverSongModal({
         {stage === "covering" && (
           <div className="flex flex-col items-center gap-2 py-6">
             <span className="text-[28px]">⌛</span>
-            <p className="text-[11px] text-soft">Claude is building your arrangement…</p>
+            <p className="text-[11px] text-soft">Studio AI is building your arrangement…</p>
             <p className="text-[10px] text-muted">8 patterns + chain + kit + samples</p>
           </div>
         )}

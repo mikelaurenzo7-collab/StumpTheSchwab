@@ -1,13 +1,13 @@
 # StumpTheSchwab
 
-Web-based music production platform. Make better music, faster.
+Web-based music production platform. Make better music, faster. Product direction is now Codex-led: GPT-5.2-Codex is the founder, designer, and developer voice for the app.
 
 ## Tech Stack
 - **Framework**: Next.js 16 (App Router) + TypeScript
 - **Styling**: Tailwind CSS v4
 - **Audio**: Tone.js (Web Audio API)
 - **State**: Zustand v5
-- **AI**: Anthropic SDK (`@anthropic-ai/sdk`) for the beat generator
+- **AI provider**: Anthropic SDK (`@anthropic-ai/sdk`) powers server-side Studio AI endpoints
 
 ## Project Structure
 ```
@@ -36,7 +36,7 @@ src/
 - WAV export uses `Tone.Offline` to render the pattern offline, then converts to 16-bit PCM WAV
 - Step probability: each step has a 0–100% trigger chance, rolled per tick during playback and export
 - Song mode: when `songMode` is true and `chain` is non-empty, the audio engine auto-advances to the next pattern in the chain at each loop boundary; export flattens the chain into one continuous render
-- AI beat generator: server route `/api/generate` uses Claude (Opus 4.7 + adaptive thinking + tool use with strict schema) to convert a text prompt into a `GeneratedBeat`, which `applyGeneratedBeat` writes into the current pattern slot. The system prompt is cached (`cache_control: ephemeral`)
+- AI beat generator: server route `/api/generate` uses the configured Anthropic model with adaptive thinking and tool use with strict schema to convert a text prompt into a `GeneratedBeat`, which `applyGeneratedBeat` writes into the current pattern slot. The system prompt is cached (`cache_control: ephemeral`)
 
 ## Design Tokens
-Dark theme defined in `globals.css` — accent purple (#8b5cf6), track colors per instrument in `lib/sounds.ts`.
+Dark theme defined in `globals.css` — amber primary (#f5a524), mint secondary (#4ade9b), and track colors per instrument in `lib/sounds.ts`.

@@ -217,7 +217,7 @@ export const MixDoctorPanel = memo(function MixDoctorPanel({
         )}
         <label
           className="ml-auto flex cursor-pointer items-center gap-1 text-[10px] text-muted hover:text-foreground"
-          title="Send the spectrum visual to Claude (uses image tokens)"
+          title="Send the spectrum visual to Studio AI (uses image tokens)"
         >
           <input
             type="checkbox"

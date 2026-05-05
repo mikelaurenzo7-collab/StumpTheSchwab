@@ -22,6 +22,8 @@ import { ArrangementPanel } from "@/components/ArrangementPanel";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MidiPanel } from "@/components/MidiPanel";
 import { MacroPanel } from "@/components/MacroPanel";
+import { FounderConsole } from "@/components/FounderConsole";
+import { APP_IDENTITY } from "@/lib/appIdentity";
 import { useAudioEngine } from "@/lib/useAudioEngine";
 import { useKeyboardShortcuts } from "@/lib/useKeyboardShortcuts";
 import { useMidi } from "@/lib/useMidi";
@@ -42,6 +44,7 @@ const TABS = [
   { id: "performance", label: "Perf" },
   { id: "samples", label: "Samples" },
   { id: "ai", label: "AI" },
+  { id: "founder", label: "Founder" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -112,9 +115,12 @@ export default function DAW() {
         <div className="flex items-center gap-2">
           <BrandMark isPlaying={playbackState === "playing"} />
           <div className="leading-tight">
-            <div className="text-[12px] font-bold tracking-tight text-foreground">StumpTheSchwab</div>
-            <div className="text-[9px] font-medium uppercase tracking-[0.18em] text-muted">Studio</div>
+            <div className="text-[12px] font-bold tracking-tight text-foreground">{APP_IDENTITY.productName}</div>
+            <div className="text-[9px] font-medium uppercase tracking-[0.18em] text-muted">{APP_IDENTITY.studioName}</div>
           </div>
+        </div>
+        <div className="hidden rounded-full border border-accent/30 bg-accent/5 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.18em] text-accent lg:block">
+          {APP_IDENTITY.founderRole}: {APP_IDENTITY.founder}
         </div>
         <div className="mx-2 h-6 w-px bg-border" />
         <div className="min-w-0 flex-1">
@@ -196,6 +202,9 @@ export default function DAW() {
 
           {sidebarTab === "performance" && <PerformanceMode />}
           {sidebarTab === "samples" && <SampleBrowser />}
+
+          {sidebarTab === "founder" && <FounderConsole />}
+
           {sidebarTab === "ai" && (
             <div className="flex min-h-0 flex-1 flex-col gap-1.5">
               <button

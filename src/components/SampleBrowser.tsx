@@ -182,7 +182,7 @@ export function SampleBrowser() {
         <div className="rounded-lg border border-accent/30 bg-accent/5 p-3">
           <p className="mb-2 text-[11px] font-semibold text-accent">AI Reference Match</p>
           <p className="mb-3 text-[10px] text-muted">
-            Drop a reference track — Claude analyses its tonal balance and suggests patches to shift your mix toward it.
+            Drop a reference track — Studio AI analyses its tonal balance and suggests patches to shift your mix toward it.
           </p>
 
           {/* File picker */}
@@ -224,7 +224,7 @@ export function SampleBrowser() {
               disabled={analyzing}
               className="mt-2 w-full rounded-md bg-accent px-3 py-1.5 text-[11px] font-semibold text-[#1a1408] disabled:opacity-50"
             >
-              {analyzing ? "Analysing…" : "Match with Claude"}
+              {analyzing ? "Analysing…" : "Match with Studio AI"}
             </button>
           )}
 

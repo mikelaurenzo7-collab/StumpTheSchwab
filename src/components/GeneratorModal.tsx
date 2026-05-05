@@ -697,7 +697,7 @@ export function GeneratorModal() {
                     <button
                       onClick={handleHum}
                       disabled={loading || humming !== "idle"}
-                      title="Hum or beatbox a 4-second cue — Claude will use the BPM and tonal balance to seed the prompt."
+                      title="Hum or beatbox a 4-second cue — Studio AI will use the BPM and tonal balance to seed the prompt."
                       className={`rounded-full px-3 py-1 text-[9px] font-bold uppercase tracking-[0.18em] transition-colors disabled:opacity-40 ${
                         humming === "recording"
                           ? "animate-pulse bg-red-500 text-white"

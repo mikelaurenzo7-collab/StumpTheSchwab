@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { APP_IDENTITY } from "@/lib/appIdentity";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "StumpTheSchwab — Studio",
-  description: "Make better music, faster.",
+  title: `${APP_IDENTITY.productName} — ${APP_IDENTITY.studioName}`,
+  description: `${APP_IDENTITY.takeoverNote} Make better music, faster.`,
 };
 
 export default function RootLayout({

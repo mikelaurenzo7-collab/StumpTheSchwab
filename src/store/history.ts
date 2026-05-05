@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useEngineStore, _setCheckpoint, type Track, type Pattern, type MasterBus, type TrackEffects } from "./engine";
+import { useEngineStore, _setCheckpoint, type Pattern, type MasterBus, type TrackEffects } from "./engine";
 
 const MAX_HISTORY = 50;
 

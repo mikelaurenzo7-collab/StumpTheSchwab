@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 // ── System prompt ─────────────────────────────────────────────────────────────
-// Teaches Claude every Tone.js synth type and valid constructor params so the
+// Teaches Studio AI every Tone.js synth type and valid constructor params so the
 // returned options object passes straight into the hot-swap path.
 const SYSTEM_PROMPT = `You are an expert electronic music synthesizer designer for StumpTheSchwab, a web DAW. Your job is to translate a plain-language description of a sound into a precise Tone.js synth configuration by calling the design_sound tool.
 
