@@ -1,7 +1,7 @@
 "use client";
 
 // Cover Song analyzer — extends refAnalyzer with structural and harmonic
-// content extraction so Claude can produce a full remix-ready arrangement.
+// content extraction so Studio AI can produce a full remix-ready arrangement.
 // All processing client-side; only the small descriptor leaves the browser.
 
 import { encodeWAV, sliceAudioBuffer } from "./wavEncoder";
@@ -45,7 +45,7 @@ export interface SongDescriptor {
 export interface SongAnalysis {
   descriptor: SongDescriptor;
   barSlices: BarSlice[];
-  sourceBuffer: AudioBuffer; // kept so we can re-slice if Claude picks bars
+  sourceBuffer: AudioBuffer; // kept so we can re-slice if Studio AI picks bars
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────

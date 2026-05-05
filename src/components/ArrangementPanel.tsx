@@ -67,8 +67,6 @@ export function ArrangementPanel() {
 
     const state = useEngineStore.getState();
     const TRACK_KEYS = ["kick","snare","hihat","openhat","clap","tom","perc","bass"] as const;
-    type TKey = typeof TRACK_KEYS[number];
-
     // Map section index → pattern slot.
     // Section 0 always uses the current (seed) slot; remaining sections get
     // sequential slots wrapping around and skipping the seed slot.

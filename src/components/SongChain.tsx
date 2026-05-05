@@ -76,7 +76,7 @@ export function SongChain() {
       // Map the seed to slot 0 (A) and the 7 returned patterns to slots 1..7 (B..H)
       // The seed itself is already in whatever slot the user is on — preserve it.
       // We write the new patterns starting at slot 1, so chain index 0 always means
-      // "the seed's slot". Translate Claude's chain (which uses 0=seed, 1..7 = new)
+      // "the seed's slot". Translate Studio AI chain (which uses 0=seed, 1..7 = new)
       // to actual slot indices: 0 → state.currentPattern, 1..7 → 1..7.
       const seedSlot = state.currentPattern;
 
@@ -106,7 +106,7 @@ export function SongChain() {
         applyBeatToSlot(slot, beat);
       });
 
-      // Translate Claude's chain (0=seed, 1..7 = new patterns in order) to slot indices
+      // Translate Studio AI chain (0=seed, 1..7 = new patterns in order) to slot indices
       const slotForChainIndex = (idx: number): number => {
         if (idx === 0) return seedSlot;
         const ti = idx - 1;
@@ -341,8 +341,6 @@ export function SongChain() {
               const patternName = patterns[patternIdx]?.name ?? PATTERN_LABELS[patternIdx];
               const customName = patternName !== PATTERN_LABELS[patternIdx];
               const meta = chainMeta[position] ?? {};
-              const hasBpmOverride = meta.bpmOverride != null;
-              const hasSwingOverride = meta.swingOverride != null;
 
               return (
                 <div

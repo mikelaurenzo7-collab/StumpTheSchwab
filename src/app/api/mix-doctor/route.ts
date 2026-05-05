@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 // ── Mix-Doctor system prompt ──────────────────────────────────────────────────
-// Teaches Claude the kit layout, effect ranges, and mixing conventions so its
+// Teaches Studio AI the kit layout, effect ranges, and mixing conventions so its
 // patch suggestions land in the right parameter space.
 const SYSTEM_PROMPT = `You are an expert mixing engineer for StumpTheSchwab, a web-based step sequencer / DAW. Your job is to analyze a mix snapshot and return actionable patch suggestions by calling the analyze_mix tool.
 

@@ -60,7 +60,7 @@ const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "Global",
     items: [
-      { keys: ["G"], label: "Generate beat with Claude" },
+      { keys: ["G"], label: "Generate beat with Studio AI" },
       { keys: ["H"], label: "Humanize all tracks" },
       { keys: ["F"], label: "Open Fill Engine panel" },
       { keys: ["?"], label: "Toggle this help overlay" },

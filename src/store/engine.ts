@@ -256,6 +256,9 @@ export const GENERATED_TRACK_KEYS: readonly GeneratedTrackKey[] = [
   "bass",
 ] as const;
 
+export type FounderMove = "ghosts" | "drop" | "breakdown";
+export type FuturePass = "lowEnd" | "air" | "live" | "translation";
+
 export interface GeneratedBeat {
   name: string;
   bpm: number;
@@ -366,6 +369,8 @@ export interface EngineState {
   applyGeneratedBeat: (beat: GeneratedBeat) => void;
   applyBeatToSlot: (slotIndex: number, beat: GeneratedBeat) => void;
   applyCoverSong: (input: ApplyCoverInput) => void;
+  applyFounderMove: (move: FounderMove) => void;
+  applyFuturePass: (pass: FuturePass) => void;
 
   copyTrackSteps: (trackId: number) => void;
   pasteTrackSteps: (trackId: number) => void;
@@ -1392,6 +1397,322 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
     });
   },
 
+  applyFuturePass: (pass) => {
+    pushHistory();
+    set((state) => {
+      const tuneTrack = (track: Track): Track => {
+        if (pass === "lowEnd") {
+          if (track.id === 0) {
+            return {
+              ...track,
+              volume: Math.max(track.volume, 0.88),
+              pan: 0,
+              effects: { ...track.effects, driveOn: true, driveAmount: Math.max(track.effects.driveAmount, 0.18) },
+            };
+          }
+          if (track.id === 7) {
+            return {
+              ...track,
+              volume: Math.max(0.62, Math.min(track.volume, 0.82)),
+              pan: 0,
+              effects: {
+                ...track.effects,
+                filterOn: true,
+                filterType: "lowpass",
+                filterFreq: Math.min(track.effects.filterFreq, 1800),
+                filterQ: Math.max(track.effects.filterQ, 0.8),
+                driveOn: true,
+                driveAmount: Math.max(track.effects.driveAmount, 0.12),
+                sidechainOn: true,
+                sidechainSource: 0,
+                sidechainDepth: Math.max(track.effects.sidechainDepth, 0.38),
+                sidechainRelease: 0.18,
+              },
+            };
+          }
+          return track;
+        }
+
+        if (pass === "translation") {
+          if (track.id === 0 || track.id === 7) {
+            return { ...track, pan: 0 };
+          }
+          if (track.id === 1 || track.id === 4 || track.id === 6) {
+            return {
+              ...track,
+              volume: Math.min(track.volume, 0.78),
+              pan: Math.max(-0.18, Math.min(0.18, track.pan)),
+              effects: {
+                ...track.effects,
+                filterOn: true,
+                filterType: "highpass",
+                filterFreq: track.id === 1 ? 140 : 220,
+                filterQ: Math.max(track.effects.filterQ, 0.7),
+              },
+            };
+          }
+          if (track.id === 2 || track.id === 3) {
+            return {
+              ...track,
+              volume: Math.min(track.volume, 0.7),
+              pan: Math.max(-0.28, Math.min(0.28, track.pan)),
+              effects: {
+                ...track.effects,
+                filterOn: true,
+                filterType: "highpass",
+                filterFreq: 4800,
+                filterQ: Math.max(track.effects.filterQ, 0.7),
+              },
+            };
+          }
+          return track;
+        }
+
+        if (pass === "air") {
+          if (track.id === 2 || track.id === 3) {
+            return {
+              ...track,
+              pan: track.id === 2 ? -0.18 : 0.22,
+              effects: {
+                ...track.effects,
+                filterOn: true,
+                filterType: "highpass",
+                filterFreq: 5200,
+                delayOn: true,
+                delayTime: 0.1875,
+                delayFeedback: Math.max(track.effects.delayFeedback, 0.22),
+                delayWet: Math.max(track.effects.delayWet, 0.12),
+                panLfoOn: true,
+                panLfoRate: "8n",
+                panLfoDepth: Math.max(track.effects.panLfoDepth, 0.16),
+              },
+            };
+          }
+          if (track.id === 4 || track.id === 6) {
+            return {
+              ...track,
+              pan: track.id === 4 ? 0.12 : -0.12,
+              effects: {
+                ...track.effects,
+                reverbOn: true,
+                reverbDecay: Math.max(track.effects.reverbDecay, 1.8),
+                reverbWet: Math.max(track.effects.reverbWet, 0.16),
+                chorusOn: true,
+                chorusRate: 0.55,
+                chorusDepth: Math.max(track.effects.chorusDepth, 0.28),
+                chorusWet: Math.max(track.effects.chorusWet, 0.12),
+              },
+            };
+          }
+          return track;
+        }
+
+        const stepScale = track.steps.some((v) => v > 0) ? 1 : 0;
+        return {
+          ...track,
+          steps: track.steps.map((velocity, step) => {
+            if (velocity <= 0) return velocity;
+            const accent = step % 4 === 0 ? 0.04 : step % 2 === 1 ? -0.06 : -0.02;
+            return Math.max(0.12, Math.min(1, velocity + accent * stepScale));
+          }),
+          probabilities: track.probabilities.map((probability, step) => {
+            if (track.steps[step] <= 0) return probability;
+            return step % 4 === 0 ? 1 : Math.max(0.72, Math.min(probability, 0.94));
+          }),
+          nudge: track.nudge.map((nudge, step) => {
+            if (track.steps[step] <= 0) return nudge;
+            const drift = step % 4 === 1 ? -0.018 : step % 4 === 3 ? 0.022 : 0;
+            return Math.max(-0.08, Math.min(0.08, nudge + drift));
+          }),
+        };
+      };
+
+      const tunedTracks = state.tracks.map(tuneTrack);
+      const snapshot = snapshotPattern(tunedTracks);
+      const tunedPatterns = state.patterns.map((pattern, index) =>
+        index === state.currentPattern
+          ? { ...pattern, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge }
+          : pattern
+      );
+
+      const master: MasterBus = pass === "lowEnd"
+        ? {
+            ...state.master,
+            compressorOn: true,
+            compressorThreshold: Math.min(state.master.compressorThreshold, -18),
+            compressorRatio: Math.max(state.master.compressorRatio, 3),
+            limiterOn: true,
+            limiterThreshold: Math.min(state.master.limiterThreshold, -1),
+            tapeOn: true,
+            tapeAmount: Math.max(state.master.tapeAmount, 0.18),
+            widthOn: true,
+            width: Math.min(state.master.width, 0.48),
+          }
+        : pass === "air"
+          ? {
+              ...state.master,
+              eqOn: true,
+              eqLow: Math.min(state.master.eqLow, -0.8),
+              eqHigh: Math.max(state.master.eqHigh, 1.8),
+              widthOn: true,
+              width: Math.max(state.master.width, 0.68),
+            }
+          : pass === "translation"
+            ? {
+                ...state.master,
+                eqOn: true,
+                eqLow: Math.min(state.master.eqLow, -0.5),
+                eqMid: Math.max(Math.min(state.master.eqMid, 0.5), -0.5),
+                eqHigh: Math.max(state.master.eqHigh, 0.6),
+                compressorOn: true,
+                compressorThreshold: Math.min(state.master.compressorThreshold, -16),
+                compressorRatio: Math.max(state.master.compressorRatio, 2.5),
+                limiterOn: true,
+                limiterThreshold: -1,
+                widthOn: true,
+                width: 0.58,
+                loudnessTarget: "spotify",
+              }
+            : {
+                ...state.master,
+                tapeOn: true,
+                tapeAmount: Math.max(state.master.tapeAmount, 0.12),
+                compressorOn: true,
+                compressorAttack: Math.max(state.master.compressorAttack, 0.006),
+                compressorRelease: Math.max(state.master.compressorRelease, 0.28),
+              };
+
+      return { tracks: tunedTracks, patterns: tunedPatterns, master };
+    });
+  },
+
+  applyFounderMove: (move) => {
+    pushHistory();
+    set((state) => {
+      const total = state.totalSteps;
+      const trackCount = state.tracks.length;
+      const clamp = (value: number) => Math.max(0, Math.min(1, Math.round(value * 100) / 100));
+      const snapshot = snapshotPattern(state.tracks);
+      const clone = (src: PatternSnapshot): PatternSnapshot => ({
+        steps: src.steps.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 0)),
+        notes: src.notes.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? "")),
+        probabilities: src.probabilities.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 1.0)),
+        nudge: src.nudge.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 0)),
+      });
+      const writeStep = (
+        draft: PatternSnapshot,
+        trackIdx: number,
+        step: number,
+        velocity: number,
+        probability = 1,
+        nudge = 0,
+        note = ""
+      ) => {
+        if (trackIdx >= trackCount || step < 0 || step >= total) return;
+        draft.steps[trackIdx][step] = Math.max(draft.steps[trackIdx][step] ?? 0, clamp(velocity));
+        draft.probabilities[trackIdx][step] = clamp(probability);
+        draft.nudge[trackIdx][step] = Math.max(-0.5, Math.min(0.5, nudge));
+        if (note) draft.notes[trackIdx][step] = note;
+      };
+      const clearStep = (draft: PatternSnapshot, trackIdx: number, step: number) => {
+        if (trackIdx >= trackCount || step < 0 || step >= total) return;
+        draft.steps[trackIdx][step] = 0;
+        draft.notes[trackIdx][step] = "";
+        draft.probabilities[trackIdx][step] = 1;
+        draft.nudge[trackIdx][step] = 0;
+      };
+
+      const makeGhosts = () => {
+        const draft = clone(snapshot);
+        for (let step = 0; step < total; step++) {
+          if (step % 2 === 1) writeStep(draft, 2, step, step % 4 === 1 ? 0.34 : 0.24, 0.68, step % 4 === 1 ? -0.025 : 0.025);
+          if (step % 8 === 6) writeStep(draft, 6, step, 0.42, 0.55, 0.035);
+          if (step % 16 === 14) writeStep(draft, 1, step, 0.22, 0.5, -0.04);
+        }
+        return draft;
+      };
+
+      const makeDrop = () => {
+        const draft = clone(snapshot);
+        for (let step = 0; step < total; step++) {
+          if (step % 4 === 0) writeStep(draft, 0, step, 1);
+          if (step % 8 === 4) {
+            writeStep(draft, 1, step, 0.95);
+            writeStep(draft, 4, step, 0.72);
+          }
+          if (step % 2 === 0) writeStep(draft, 2, step, step % 4 === 2 ? 0.62 : 0.48, 0.94);
+          if (step % 8 === 2 || step % 8 === 6) writeStep(draft, 3, step, 0.58, 0.9);
+          if (step % 4 === 0) writeStep(draft, 7, step, 0.82, 1, 0, step % 8 === 0 ? "C2" : "G1");
+        }
+        return draft;
+      };
+
+      const makeBreakdown = () => {
+        const draft = clone(snapshot);
+        for (let step = 0; step < total; step++) {
+          if (step % 16 !== 0) clearStep(draft, 0, step);
+          if (step % 16 !== 8) clearStep(draft, 1, step);
+          if (step % 4 !== 2) clearStep(draft, 2, step);
+          clearStep(draft, 3, step);
+          if (step % 8 !== 4) clearStep(draft, 4, step);
+          if (step % 8 === 7) writeStep(draft, 6, step, 0.32, 0.65, 0.05);
+        }
+        return draft;
+      };
+
+      const targetSnapshot = move === "ghosts" ? makeGhosts() : move === "drop" ? makeDrop() : makeBreakdown();
+      const targetSlot = move === "ghosts" ? state.currentPattern : (state.currentPattern + 1) % MAX_PATTERNS;
+      const label = move === "ghosts" ? "Ghost" : move === "drop" ? "Drop" : "Break";
+      const sourceName = state.patterns[state.currentPattern]?.name || PATTERN_LABELS[state.currentPattern];
+      const nextPatterns = state.patterns.map((pattern, index) => {
+        if (index === state.currentPattern) {
+          const currentData = move === "ghosts" ? targetSnapshot : snapshot;
+          return {
+            ...pattern,
+            steps: currentData.steps,
+            notes: currentData.notes,
+            probabilities: currentData.probabilities,
+            nudge: currentData.nudge,
+            name: move === "ghosts" ? `${sourceName} Ghost`.slice(0, PATTERN_NAME_MAX_LENGTH) : pattern.name,
+          };
+        }
+        if (index === targetSlot) {
+          return {
+            ...pattern,
+            name: `${sourceName} ${label}`.slice(0, PATTERN_NAME_MAX_LENGTH),
+            steps: targetSnapshot.steps,
+            notes: targetSnapshot.notes,
+            probabilities: targetSnapshot.probabilities,
+            nudge: targetSnapshot.nudge,
+          };
+        }
+        return pattern;
+      });
+
+      const nextChain = move === "ghosts"
+        ? state.chain
+        : state.chain.length === 0
+          ? [state.currentPattern, targetSlot]
+          : state.chain.includes(targetSlot)
+            ? state.chain
+            : [...state.chain, targetSlot];
+      const nextChainMeta = move === "ghosts"
+        ? state.chainMeta
+        : nextChain.map((_, index) => state.chainMeta[index] ?? {});
+
+      return {
+        patterns: nextPatterns,
+        currentPattern: targetSlot,
+        trackSlots: Array(trackCount).fill(targetSlot),
+        tracks: applyPatternToTracks(state.tracks, targetSnapshot, total),
+        chain: nextChain,
+        chainMeta: nextChainMeta,
+        songMode: move === "ghosts" ? state.songMode : true,
+        swing: move === "drop" ? Math.max(state.swing, 0.08) : state.swing,
+      };
+    });
+  },
+
   // Cover Song apply — single Zustand action so the whole import is one undo
   // step. Sets transport, swaps kit, fills pattern slots, sets chain, loads
   // sample audio onto the chosen tracks, enables song mode.
@@ -1994,7 +2315,7 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       // Apply the scene's per-track pattern slots to the clip launcher.
       // Each defined slot overrides that track's active pattern; null/undefined
       // slots leave the track on its current slot.
-      let nextSlots = [...state.trackSlots];
+      const nextSlots = [...state.trackSlots];
       if (scene) {
         scene.patternSlots.forEach((slot, trackIdx) => {
           if (slot !== null && slot !== undefined && trackIdx < nextSlots.length) {

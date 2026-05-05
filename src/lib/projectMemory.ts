@@ -1,8 +1,8 @@
 "use client";
 
 // Project Memory — localStorage-backed learnings the Co-Producer accumulates
-// across sessions. Each session, the recent learnings are sent to Claude as
-// context, and Claude can call the `remember` tool to add new ones.
+// across sessions. Each session, the recent learnings are sent to Studio AI as
+// context, and Studio AI can call the `remember` tool to add new ones.
 
 const STORAGE_KEY = "sts_project_memory_v1";
 const MAX_LEARNINGS = 40;
@@ -87,7 +87,7 @@ export function clearMemory(): void {
   saveMemory(emptyMemory());
 }
 
-// Build the compact memory block injected into Claude's context.
+// Build the compact memory block injected into Studio AI context.
 export function buildMemoryContext(): string {
   const memory = loadMemory();
   if (memory.learnings.length === 0) return "";

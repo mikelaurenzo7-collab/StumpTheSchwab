@@ -17,6 +17,23 @@ const MACRO_TARGETS: Array<{ label: string; target: AutomationTarget; min: numbe
 ];
 
 function MacroKnob({ macro, trackNames }: { macro: MacroControl; trackNames: string[] }) {
+  const labelForTarget = useCallback(
+    (target: AutomationTarget) => {
+      const fallback = MACRO_TARGETS.find((m) => m.target === target)?.label ?? target;
+      const match = /^track\.(\d+)\.(.+)$/.exec(target);
+      if (!match) return fallback;
+      const trackName = trackNames[Number(match[1])] ?? `Track ${Number(match[1]) + 1}`;
+      const suffix = match[2]
+        .replace("effects.", "")
+        .replace("filterFreq", "Filter")
+        .replace("delayWet", "Delay")
+        .replace("reverbWet", "Reverb")
+        .replace("volume", "Volume")
+        .replace("pan", "Pan");
+      return `${trackName} ${suffix}`;
+    },
+    [trackNames]
+  );
   const setMacroValue = useEngineStore((s) => s.setMacroValue);
   const removeMacro = useEngineStore((s) => s.removeMacro);
   const upsertMacro = useEngineStore((s) => s.upsertMacro);
@@ -90,7 +107,7 @@ function MacroKnob({ macro, trackNames }: { macro: MacroControl; trackNames: str
             {macro.targets.length === 0
               ? "No targets — add below"
               : macro.targets
-                  .map((t) => MACRO_TARGETS.find((m) => m.target === t.target)?.label ?? t.target)
+                  .map((t) => labelForTarget(t.target))
                   .join(", ")}
           </div>
         </div>
@@ -99,20 +116,17 @@ function MacroKnob({ macro, trackNames }: { macro: MacroControl; trackNames: str
       {expanded && (
         <div className="space-y-1.5 border-t border-border pt-2">
           {/* Current targets */}
-          {macro.targets.map((t) => {
-            const info = MACRO_TARGETS.find((m) => m.target === t.target);
-            return (
-              <div key={t.target} className="flex items-center justify-between gap-2">
-                <span className="text-[10px] text-soft truncate">{info?.label ?? t.target}</span>
-                <button
-                  onClick={() => removeTarget(t.target)}
-                  className="shrink-0 text-[9px] text-muted hover:text-danger"
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
+          {macro.targets.map((t) => (
+            <div key={t.target} className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-soft truncate">{labelForTarget(t.target)}</span>
+              <button
+                onClick={() => removeTarget(t.target)}
+                className="shrink-0 text-[9px] text-muted hover:text-danger"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
 
           {/* Add target dropdown */}
           <select
@@ -128,7 +142,7 @@ function MacroKnob({ macro, trackNames }: { macro: MacroControl; trackNames: str
               (t) => !macro.targets.some((existing) => existing.target === t.target)
             ).map((t) => (
               <option key={t.target} value={t.target}>
-                {t.label}
+                {labelForTarget(t.target)}
               </option>
             ))}
           </select>

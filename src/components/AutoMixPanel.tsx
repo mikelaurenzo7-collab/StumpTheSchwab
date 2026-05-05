@@ -6,11 +6,11 @@ import { DEFAULT_KIT } from "@/lib/sounds";
 
 /**
  * AutoMix — Frequency-conflict-aware rule-based mixer with optional
- * Claude-powered AI mastering (requires ANTHROPIC_API_KEY).
+ * Studio AI mastering (requires ANTHROPIC_API_KEY).
  *
  * Rule-based analysis assigns tracks to spectral zones, detects frequency
  * conflicts, and applies opinionated leveling / panning / sidechain fixes.
- * The "AI Master" section calls /api/master, which uses Claude to recommend
+ * The "AI Master" section calls /api/master, where Studio AI recommends
  * master-bus patches that target a chosen loudness platform.
  */
 
@@ -368,7 +368,7 @@ export function AutoMixPanel({
 
       {/* AI Master section */}
       <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Claude AI Master</span>
+        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Studio AI Master</span>
         <div className="flex gap-1">
           {(["spotify", "apple", "youtube", "club"] as const).map((t) => (
             <button

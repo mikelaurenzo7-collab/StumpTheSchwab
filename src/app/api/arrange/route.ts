@@ -49,7 +49,7 @@ const MELODIC_KEYS = ["tom","perc","bass"] as const;
 const BEATS_PER_BAR = 4;
 const PATTERN_NAME_MAX_LENGTH = 16;
 const MAX_CHAIN_LENGTH = 16;
-// Claude/local arranger chain IDs use 0 for the seed pattern and 1..7 for arranged sections.
+// Studio AI/local arranger chain IDs use 0 for the seed pattern and 1..7 for arranged sections.
 const ARRANGE_CHAIN_SLOT_COUNT = SECTION_ROLES.length + 1;
 const BUILD_HIHAT_DOWNBEAT_VELOCITY = 0.5;
 const BUILD_HIHAT_OFFBEAT_VELOCITY = 0.25;

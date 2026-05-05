@@ -242,7 +242,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Optional currentBeat: present when refining an existing pattern. If valid,
-  // we paste it into the user message so Claude can modify it; if invalid,
+  // we paste it into the user message so Studio AI can modify it; if invalid,
   // we silently ignore and treat as a fresh generation.
   const currentBeatRaw =
     typeof body === "object" && body !== null && "currentBeat" in body
@@ -253,7 +253,7 @@ export async function POST(req: NextRequest) {
 
   // Optional style fingerprint: a compact summary of the user's recurring
   // tendencies (BPM, swing, density). When present, prepend to the user
-  // message as a soft bias — Claude is told to lean toward it without
+  // message as a soft bias — Studio AI is told to lean toward it without
   // copying it slavishly.
   const styleFingerprint =
     typeof body === "object" && body !== null && "styleFingerprint" in body &&
