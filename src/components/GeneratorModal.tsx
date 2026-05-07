@@ -200,12 +200,16 @@ function snapshotCurrentBeat(): GeneratedBeat | null {
     perc: [],
     bass: [],
   };
+  const ratchets: Partial<Record<typeof GENERATED_TRACK_KEYS[number], number[]>> = {};
   s.tracks.forEach((t, i) => {
     const key = GENERATED_TRACK_KEYS[i];
     if (!key) return;
     tracks[key] = [...t.steps];
     if (key === "tom" || key === "perc" || key === "bass") {
       melodicNotes[key] = [...t.notes];
+    }
+    if (t.ratchets.some((r) => r > 1)) {
+      ratchets[key] = [...t.ratchets];
     }
   });
   const currentName = s.patterns[s.currentPattern]?.name ?? "Current";
@@ -216,6 +220,7 @@ function snapshotCurrentBeat(): GeneratedBeat | null {
     totalSteps: s.totalSteps as 16 | 32,
     tracks,
     melodicNotes,
+    ...(Object.keys(ratchets).length > 0 ? { ratchets } : {}),
     explanation: "(user's current pattern)",
   };
 }

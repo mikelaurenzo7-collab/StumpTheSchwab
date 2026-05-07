@@ -139,6 +139,13 @@ export interface Track {
   // Sample manipulation per track
   sampleReverse: boolean;
   samplePitchShift: number; // semitones -12..+12
+  // Per-step ratchet (note repeat). 1 = normal single trigger, 2..8 = subdivide
+  // the step into that many rapid-fire hits. Essential for trap hi-hat rolls,
+  // drum fills, and creative stutters.
+  ratchets: number[];
+  // Per-step ratchet velocity curve. 0 = flat (all hits equal), positive =
+  // decrescendo (loud→soft), negative = crescendo (soft→loud). Range -1..+1.
+  ratchetDecay: number[];
 }
 
 // ── Automation types ─────────────────────────────────────────
@@ -189,10 +196,9 @@ export interface Pattern {
   notes: string[][];
   probabilities: number[][];
   nudge: number[][];
+  ratchets: number[][];
+  ratchetDecay: number[][];
   automation: AutomationLane[];
-  // Macro controls — up to 8 user-defined multi-parameter modulators.
-  // Each macro can control multiple targets simultaneously with individual
-  // depth scaling, enabling complex sound transformations from a single knob.
   macros: MacroControl[];
 }
 
@@ -220,12 +226,14 @@ export interface Sample {
   key?: string;
 }
 
-type PatternSnapshot = Pick<Pattern, "steps" | "notes" | "probabilities" | "nudge">;
+type PatternSnapshot = Pick<Pattern, "steps" | "notes" | "probabilities" | "nudge" | "ratchets" | "ratchetDecay">;
 type StoredPatternData = {
   steps: number[][];
   notes?: string[][];
   probabilities: number[][];
   nudge?: number[][];
+  ratchets?: number[][];
+  ratchetDecay?: number[][];
   automation?: AutomationLane[];
 };
 
@@ -266,6 +274,7 @@ export interface GeneratedBeat {
   totalSteps: 16 | 32;
   tracks: Record<GeneratedTrackKey, number[]>;
   melodicNotes: Record<"tom" | "perc" | "bass", string[]>;
+  ratchets?: Partial<Record<GeneratedTrackKey, number[]>>;
   explanation: string;
 }
 
@@ -302,7 +311,7 @@ export interface EngineState {
   chainMeta: Array<{ bpmOverride?: number; swingOverride?: number }>;
   songMode: boolean;
   chainPosition: number;
-  trackClipboard: { steps: number[]; notes: string[]; probabilities: number[]; nudge: number[] } | null;
+  trackClipboard: { steps: number[]; notes: string[]; probabilities: number[]; nudge: number[]; ratchets: number[]; ratchetDecay: number[] } | null;
 
   // ── New features ────────────────────────────────────────────
   grooveTemplates: GrooveTemplate[];
@@ -392,6 +401,8 @@ export interface EngineState {
 
   setNoteLength: (trackId: number, length: number) => void;
   setStepNudge: (trackId: number, step: number, nudge: number) => void;
+  setStepRatchet: (trackId: number, step: number, count: number) => void;
+  setStepRatchetDecay: (trackId: number, step: number, decay: number) => void;
 
   saveSession: (name: string) => void;
   loadSession: (name: string) => boolean;
@@ -544,6 +555,9 @@ const DEFAULT_MASTER: MasterBus = {
   loudnessTarget: "spotify",
 };
 
+export const RATCHET_COUNTS = [1, 2, 3, 4, 6, 8] as const;
+export type RatchetCount = (typeof RATCHET_COUNTS)[number];
+
 export const VELOCITY_LEVELS = [1.0, 0.75, 0.5, 0.25] as const;
 export const PROBABILITY_LEVELS = [1.0, 0.75, 0.5, 0.25] as const;
 
@@ -577,6 +591,8 @@ function createTracks(totalSteps: number, preset?: PatternPreset): Track[] {
     stepLocks: Array(totalSteps).fill(undefined),
     sampleReverse: false,
     samplePitchShift: 0,
+    ratchets: Array(totalSteps).fill(1),
+    ratchetDecay: Array(totalSteps).fill(0),
   }));
 }
 
@@ -600,6 +616,8 @@ interface SessionData {
     customSampleName?: string | null;
     noteLength?: number;
     nudge?: number[];
+    ratchets?: number[];
+    ratchetDecay?: number[];
     // Step-level parameter locks — sparse array (null entries = use track default)
     stepLocks?: (Partial<TrackEffects> | null)[];
     sampleReverse?: boolean;
@@ -611,6 +629,8 @@ interface SessionData {
     notes?: string[][];
     probabilities?: number[][];
     nudge?: number[][];
+    ratchets?: number[][];
+    ratchetDecay?: number[][];
     automation?: AutomationLane[];
   }[];
   currentPattern?: number;
@@ -645,6 +665,8 @@ function serializeSession(state: EngineState): SessionData {
       customSampleName: t.customSampleName,
       noteLength: t.noteLength,
       nudge: t.nudge,
+      ratchets: t.ratchets,
+      ratchetDecay: t.ratchetDecay,
       // Map undefined entries to null so JSON round-trips correctly
       stepLocks: t.stepLocks.map((s) => s ?? null),
       sampleReverse: t.sampleReverse,
@@ -656,6 +678,8 @@ function serializeSession(state: EngineState): SessionData {
       notes: i === state.currentPattern ? currentSnapshot.notes : p.notes,
       probabilities: i === state.currentPattern ? currentSnapshot.probabilities : p.probabilities,
       nudge: i === state.currentPattern ? currentSnapshot.nudge : p.nudge,
+      ratchets: i === state.currentPattern ? currentSnapshot.ratchets : p.ratchets,
+      ratchetDecay: i === state.currentPattern ? currentSnapshot.ratchetDecay : p.ratchetDecay,
       automation: p.automation,
     })),
     chain: state.chain,
@@ -729,6 +753,8 @@ function createEmptyPattern(name: string, trackCount: number, totalSteps: number
     notes: Array.from({ length: trackCount }, () => Array(totalSteps).fill("")),
     probabilities: Array.from({ length: trackCount }, () => Array(totalSteps).fill(1.0)),
     nudge: Array.from({ length: trackCount }, () => Array(totalSteps).fill(0)),
+    ratchets: Array.from({ length: trackCount }, () => Array(totalSteps).fill(1)),
+    ratchetDecay: Array.from({ length: trackCount }, () => Array(totalSteps).fill(0)),
     automation: [],
     macros: [],
   };
@@ -743,6 +769,8 @@ function createPatternFromPreset(preset: PatternPreset, trackCount: number, tota
     notes: Array.from({ length: trackCount }, () => Array(totalSteps).fill("")),
     probabilities: Array.from({ length: trackCount }, () => Array(totalSteps).fill(1.0)),
     nudge: Array.from({ length: trackCount }, () => Array(totalSteps).fill(0)),
+    ratchets: Array.from({ length: trackCount }, () => Array(totalSteps).fill(1)),
+    ratchetDecay: Array.from({ length: trackCount }, () => Array(totalSteps).fill(0)),
     automation: [],
     macros: [],
   };
@@ -754,6 +782,8 @@ function snapshotPattern(tracks: Track[]): PatternSnapshot {
     notes: tracks.map((t) => [...t.notes]),
     probabilities: tracks.map((t) => [...t.probabilities]),
     nudge: tracks.map((t) => [...t.nudge]),
+    ratchets: tracks.map((t) => [...t.ratchets]),
+    ratchetDecay: tracks.map((t) => [...t.ratchetDecay]),
   };
 }
 
@@ -767,12 +797,16 @@ function applyPatternToTracks(
     const srcNotes = pattern.notes?.[i] ?? [];
     const srcProbs = pattern.probabilities[i] ?? [];
     const srcNudge = pattern.nudge?.[i] ?? [];
+    const srcRatchets = pattern.ratchets?.[i] ?? [];
+    const srcRatchetDecay = pattern.ratchetDecay?.[i] ?? [];
     return {
       ...t,
       steps: Array(totalSteps).fill(0).map((_, j) => srcSteps[j] ?? 0),
       notes: Array(totalSteps).fill("").map((_, j) => srcNotes[j] ?? ""),
       probabilities: Array(totalSteps).fill(1.0).map((_, j) => srcProbs[j] ?? 1.0),
       nudge: Array(totalSteps).fill(0).map((_, j) => srcNudge[j] ?? 0),
+      ratchets: Array(totalSteps).fill(1).map((_, j) => srcRatchets[j] ?? 1),
+      ratchetDecay: Array(totalSteps).fill(0).map((_, j) => srcRatchetDecay[j] ?? 0),
     };
   });
 }
@@ -843,6 +877,12 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               nudge: t.steps[step] > 0
                 ? t.nudge.map((n, i) => (i === step ? 0 : n))
                 : t.nudge,
+              ratchets: t.steps[step] > 0
+                ? t.ratchets.map((r, i) => (i === step ? 1 : r))
+                : t.ratchets,
+              ratchetDecay: t.steps[step] > 0
+                ? t.ratchetDecay.map((d, i) => (i === step ? 0 : d))
+                : t.ratchetDecay,
             }
           : t
       ),
@@ -893,6 +933,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               notes: t.notes.map(() => ""),
               probabilities: t.probabilities.map(() => 1.0),
               nudge: t.nudge.map(() => 0),
+              ratchets: t.ratchets.map(() => 1),
+              ratchetDecay: t.ratchetDecay.map(() => 0),
             }
           : t
       ),
@@ -908,6 +950,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         notes: t.notes.map(() => ""),
         probabilities: t.probabilities.map(() => 1.0),
         nudge: t.nudge.map(() => 0),
+        ratchets: t.ratchets.map(() => 1),
+        ratchetDecay: t.ratchetDecay.map(() => 0),
       })),
     }));
   },
@@ -922,6 +966,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         notes: Array(totalSteps).fill("").map((_, i) => t.notes[i] ?? ""),
         probabilities: Array(totalSteps).fill(1.0).map((_, i) => t.probabilities[i] ?? 1.0),
         nudge: Array(totalSteps).fill(0).map((_, i) => t.nudge[i] ?? 0),
+        ratchets: Array(totalSteps).fill(1).map((_, i) => t.ratchets[i] ?? 1),
+        ratchetDecay: Array(totalSteps).fill(0).map((_, i) => t.ratchetDecay[i] ?? 0),
       })),
       patterns: state.patterns.map((p) => ({
         ...p,
@@ -936,6 +982,12 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         ),
         nudge: p.nudge.map((trackNudge) =>
           Array(totalSteps).fill(0).map((_, i) => trackNudge[i] ?? 0)
+        ),
+        ratchets: p.ratchets.map((trackRatchets) =>
+          Array(totalSteps).fill(1).map((_, i) => trackRatchets[i] ?? 1)
+        ),
+        ratchetDecay: p.ratchetDecay.map((trackRatchetDecay) =>
+          Array(totalSteps).fill(0).map((_, i) => trackRatchetDecay[i] ?? 0)
         ),
       })),
     }));
@@ -969,6 +1021,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               notes: t.notes.map((n, i) => (i === step ? "" : n)),
               probabilities: t.probabilities.map((p, i) => (i === step ? 1.0 : p)),
               nudge: t.nudge.map((n, i) => (i === step ? 0 : n)),
+              ratchets: t.ratchets.map((r, i) => (i === step ? 1 : r)),
+              ratchetDecay: t.ratchetDecay.map((d, i) => (i === step ? 0 : d)),
             };
           }
           // Some notes remain — update the chord string
@@ -998,7 +1052,7 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       const snapshot = snapshotPattern(state.tracks);
       const updatedPatterns = state.patterns.map((p, i) =>
         i === state.currentPattern
-          ? { ...p, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge }
+          ? { ...p, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge, ratchets: snapshot.ratchets, ratchetDecay: snapshot.ratchetDecay }
           : p
       );
 
@@ -1025,11 +1079,13 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               notes: state.patterns[from].notes.map((n) => [...n]),
               probabilities: state.patterns[from].probabilities.map((probs) => [...probs]),
               nudge: state.patterns[from].nudge.map((n) => [...n]),
+              ratchets: state.patterns[from].ratchets.map((r) => [...r]),
+              ratchetDecay: state.patterns[from].ratchetDecay.map((d) => [...d]),
             };
 
       const updatedPatterns = state.patterns.map((p, i) =>
         i === to
-          ? { ...p, steps: source.steps, notes: source.notes, probabilities: source.probabilities, nudge: source.nudge }
+          ? { ...p, steps: source.steps, notes: source.notes, probabilities: source.probabilities, nudge: source.nudge, ratchets: source.ratchets, ratchetDecay: source.ratchetDecay }
           : p
       );
 
@@ -1052,6 +1108,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         notes: Array.from({ length: state.tracks.length }, () => Array(state.totalSteps).fill("")),
         probabilities: Array.from({ length: state.tracks.length }, () => Array(state.totalSteps).fill(1.0)),
         nudge: Array.from({ length: state.tracks.length }, () => Array(state.totalSteps).fill(0)),
+        ratchets: Array.from({ length: state.tracks.length }, () => Array(state.totalSteps).fill(1)),
+        ratchetDecay: Array.from({ length: state.tracks.length }, () => Array(state.totalSteps).fill(0)),
       };
 
       const updatedPatterns = state.patterns.map((p, i) =>
@@ -1067,6 +1125,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             notes: t.notes.map(() => ""),
             probabilities: t.probabilities.map(() => 1.0),
             nudge: t.nudge.map(() => 0),
+            ratchets: t.ratchets.map(() => 1),
+            ratchetDecay: t.ratchetDecay.map(() => 0),
           })),
         };
       }
@@ -1095,10 +1155,16 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       const defaultNudge = Array.from({ length: trackCount }, () =>
         Array(totalSteps).fill(0)
       );
+      const defaultRatchets = Array.from({ length: trackCount }, () =>
+        Array(totalSteps).fill(1)
+      );
+      const defaultRatchetDecay = Array.from({ length: trackCount }, () =>
+        Array(totalSteps).fill(0)
+      );
 
       const updatedPatterns = state.patterns.map((p, i) =>
         i === state.currentPattern
-          ? { ...p, steps: presetSteps, notes: defaultNotes, probabilities: defaultProbs, nudge: defaultNudge }
+          ? { ...p, steps: presetSteps, notes: defaultNotes, probabilities: defaultProbs, nudge: defaultNudge, ratchets: defaultRatchets, ratchetDecay: defaultRatchetDecay }
           : p
       );
 
@@ -1120,6 +1186,12 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           nudge: p.nudge.map((trackNudge) =>
             Array(totalSteps).fill(0).map((_, i) => trackNudge[i] ?? 0)
           ),
+          ratchets: p.ratchets.map((trackRatchets) =>
+            Array(totalSteps).fill(1).map((_, i) => trackRatchets[i] ?? 1)
+          ),
+          ratchetDecay: p.ratchetDecay.map((trackRatchetDecay) =>
+            Array(totalSteps).fill(0).map((_, i) => trackRatchetDecay[i] ?? 0)
+          ),
         })),
         tracks: state.tracks.map((t, i) => ({
           ...t,
@@ -1127,6 +1199,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           notes: defaultNotes[i] ?? Array(totalSteps).fill(""),
           probabilities: defaultProbs[i] ?? Array(totalSteps).fill(1.0),
           nudge: defaultNudge[i] ?? Array(totalSteps).fill(0),
+          ratchets: defaultRatchets[i] ?? Array(totalSteps).fill(1),
+          ratchetDecay: defaultRatchetDecay[i] ?? Array(totalSteps).fill(0),
         })),
       };
     });
@@ -1260,6 +1334,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             ),
             notes: t.notes.map((n, i) => (pattern[i] ? n : "")),
             probabilities: t.probabilities.map((p, i) => (pattern[i] ? p : 1.0)),
+            ratchets: t.ratchets.map((r, i) => (pattern[i] ? r : 1)),
+            ratchetDecay: t.ratchetDecay.map((d, i) => (pattern[i] ? d : 0)),
           };
         }),
       };
@@ -1289,23 +1365,28 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         const notesPadded = padArr<string>(notesRaw, total, "").map((n) =>
           typeof n === "string" ? n : ""
         );
+        const ratchetsRaw = beat.ratchets?.[key];
+        const ratchetsPadded = ratchetsRaw
+          ? padArr(ratchetsRaw, total, 1).map((r) => Math.max(1, Math.min(8, Math.round(typeof r === "number" ? r : 1))))
+          : Array(total).fill(1);
         return {
           ...t,
           steps: stepsPadded,
           notes: notesPadded,
           probabilities: Array(total).fill(1.0),
           nudge: Array(total).fill(0),
+          ratchets: ratchetsPadded,
+          ratchetDecay: Array(total).fill(0),
         };
       });
 
-      // Mirror the new pattern data into the current pattern slot so pattern
-      // switching / song mode pick it up. Also resize the OTHER patterns to
-      // the new totalSteps so they don't play half-empty after a switch.
       const snapshot = {
         steps: newTracks.map((t) => [...t.steps]),
         notes: newTracks.map((t) => [...t.notes]),
         probabilities: newTracks.map((t) => [...t.probabilities]),
         nudge: newTracks.map((t) => [...t.nudge]),
+        ratchets: newTracks.map((t) => [...t.ratchets]),
+        ratchetDecay: newTracks.map((t) => [...t.ratchetDecay]),
       };
       const updatedPatterns = state.patterns.map((p, i) => {
         if (i === state.currentPattern) {
@@ -1316,9 +1397,10 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             notes: snapshot.notes,
             probabilities: snapshot.probabilities,
             nudge: snapshot.nudge,
+            ratchets: snapshot.ratchets,
+            ratchetDecay: snapshot.ratchetDecay,
           };
         }
-        // Other patterns: pad/truncate their pattern arrays to total.
         return {
           ...p,
           steps: p.steps.map((row) =>
@@ -1331,6 +1413,12 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             Array(total).fill(1.0).map((_, j) => row[j] ?? 1.0)
           ),
           nudge: p.nudge.map((row) =>
+            Array(total).fill(0).map((_, j) => row[j] ?? 0)
+          ),
+          ratchets: p.ratchets.map((row) =>
+            Array(total).fill(1).map((_, j) => row[j] ?? 1)
+          ),
+          ratchetDecay: p.ratchetDecay.map((row) =>
             Array(total).fill(0).map((_, j) => row[j] ?? 0)
           ),
         };
@@ -1389,6 +1477,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               notes: newNotes,
               probabilities: Array.from({ length: trackCount }, () => Array(total).fill(1.0)),
               nudge: Array.from({ length: trackCount }, () => Array(total).fill(0)),
+              ratchets: Array.from({ length: trackCount }, () => Array(total).fill(1)),
+              ratchetDecay: Array.from({ length: trackCount }, () => Array(total).fill(0)),
             }
           : p
       );
@@ -1531,7 +1621,7 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       const snapshot = snapshotPattern(tunedTracks);
       const tunedPatterns = state.patterns.map((pattern, index) =>
         index === state.currentPattern
-          ? { ...pattern, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge }
+          ? { ...pattern, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge, ratchets: snapshot.ratchets, ratchetDecay: snapshot.ratchetDecay }
           : pattern
       );
 
@@ -1598,6 +1688,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         notes: src.notes.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? "")),
         probabilities: src.probabilities.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 1.0)),
         nudge: src.nudge.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 0)),
+        ratchets: src.ratchets.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 1)),
+        ratchetDecay: src.ratchetDecay.map((row) => Array.from({ length: total }, (_, i) => row[i] ?? 0)),
       });
       const writeStep = (
         draft: PatternSnapshot,
@@ -1620,6 +1712,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         draft.notes[trackIdx][step] = "";
         draft.probabilities[trackIdx][step] = 1;
         draft.nudge[trackIdx][step] = 0;
+        draft.ratchets[trackIdx][step] = 1;
+        draft.ratchetDecay[trackIdx][step] = 0;
       };
 
       const makeGhosts = () => {
@@ -1673,6 +1767,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             notes: currentData.notes,
             probabilities: currentData.probabilities,
             nudge: currentData.nudge,
+            ratchets: currentData.ratchets,
+            ratchetDecay: currentData.ratchetDecay,
             name: move === "ghosts" ? `${sourceName} Ghost`.slice(0, PATTERN_NAME_MAX_LENGTH) : pattern.name,
           };
         }
@@ -1684,6 +1780,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             notes: targetSnapshot.notes,
             probabilities: targetSnapshot.probabilities,
             nudge: targetSnapshot.nudge,
+            ratchets: targetSnapshot.ratchets,
+            ratchetDecay: targetSnapshot.ratchetDecay,
           };
         }
         return pattern;
@@ -1755,13 +1853,14 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       const updatedPatterns = state.patterns.map((p, slotIdx) => {
         const entry = input.patternBeats.find((pb) => pb.slot === slotIdx);
         if (!entry) {
-          // Resize to new total to keep playback consistent
           return {
             ...p,
             steps: p.steps.map((row) => Array(total).fill(0).map((_, j) => row[j] ?? 0)),
             notes: p.notes.map((row) => Array(total).fill("").map((_, j) => row[j] ?? "")),
             probabilities: p.probabilities.map((row) => Array(total).fill(1.0).map((_, j) => row[j] ?? 1.0)),
             nudge: p.nudge.map((row) => Array(total).fill(0).map((_, j) => row[j] ?? 0)),
+            ratchets: p.ratchets.map((row) => Array(total).fill(1).map((_, j) => row[j] ?? 1)),
+            ratchetDecay: p.ratchetDecay.map((row) => Array(total).fill(0).map((_, j) => row[j] ?? 0)),
           };
         }
         const beat = entry.beat;
@@ -1786,6 +1885,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           notes: newNotes,
           probabilities: Array.from({ length: trackCount }, () => Array(total).fill(1.0)),
           nudge: Array.from({ length: trackCount }, () => Array(total).fill(0)),
+          ratchets: Array.from({ length: trackCount }, () => Array(total).fill(1)),
+          ratchetDecay: Array.from({ length: trackCount }, () => Array(total).fill(0)),
         };
       });
       return { patterns: updatedPatterns };
@@ -1810,7 +1911,7 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       const snapshot = snapshotPattern(state.tracks);
       const updatedPatterns = state.patterns.map((p, i) =>
         i === state.currentPattern
-          ? { ...p, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge }
+          ? { ...p, steps: snapshot.steps, notes: snapshot.notes, probabilities: snapshot.probabilities, nudge: snapshot.nudge, ratchets: snapshot.ratchets, ratchetDecay: snapshot.ratchetDecay }
           : p
       );
       const target = updatedPatterns[index];
@@ -1914,6 +2015,28 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
     }));
   },
 
+  setStepRatchet: (trackId, step, count) => {
+    pushHistory();
+    set((state) => ({
+      tracks: state.tracks.map((t) =>
+        t.id === trackId
+          ? { ...t, ratchets: t.ratchets.map((r, i) => (i === step ? Math.max(1, Math.min(8, Math.round(count))) : r)) }
+          : t
+      ),
+    }));
+  },
+
+  setStepRatchetDecay: (trackId, step, decay) => {
+    pushHistory();
+    set((state) => ({
+      tracks: state.tracks.map((t) =>
+        t.id === trackId
+          ? { ...t, ratchetDecay: t.ratchetDecay.map((d, i) => (i === step ? Math.max(-1, Math.min(1, decay)) : d)) }
+          : t
+      ),
+    }));
+  },
+
   // ── Track clipboard ──────────────────────────────────────────
   copyTrackSteps: (trackId) => {
     const track = get().tracks[trackId];
@@ -1924,6 +2047,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         notes: [...track.notes],
         probabilities: [...track.probabilities],
         nudge: [...track.nudge],
+        ratchets: [...track.ratchets],
+        ratchetDecay: [...track.ratchetDecay],
       },
     });
   },
@@ -1942,6 +2067,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           notes: Array(total).fill("").map((_, i) => clip.notes[i] ?? ""),
           probabilities: Array(total).fill(1.0).map((_, i) => clip.probabilities[i] ?? 1.0),
           nudge: Array(total).fill(0).map((_, i) => clip.nudge[i] ?? 0),
+          ratchets: Array(total).fill(1).map((_, i) => clip.ratchets[i] ?? 1),
+          ratchetDecay: Array(total).fill(0).map((_, i) => clip.ratchetDecay[i] ?? 0),
         };
       }),
     }));
@@ -2001,7 +2128,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           customSampleName: data.tracks[i]?.customSampleName ?? null,
           noteLength: data.tracks[i]?.noteLength ?? 1.0,
           nudge: data.tracks[i]?.nudge ?? Array(data.totalSteps).fill(0),
-          // Restore step locks: null entries (from JSON) become undefined
+          ratchets: data.tracks[i]?.ratchets ?? Array(data.totalSteps).fill(1),
+          ratchetDecay: data.tracks[i]?.ratchetDecay ?? Array(data.totalSteps).fill(0),
           stepLocks: data.tracks[i]?.stepLocks
             ? data.tracks[i].stepLocks!.map((s) => s ?? undefined)
             : Array(data.totalSteps).fill(undefined),
@@ -2026,6 +2154,12 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               ),
               nudge: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(0).map((_, stepIdx) => p.nudge?.[trackIdx]?.[stepIdx] ?? 0)
+              ),
+              ratchets: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+                Array(data.totalSteps).fill(1).map((_, stepIdx) => p.ratchets?.[trackIdx]?.[stepIdx] ?? 1)
+              ),
+              ratchetDecay: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+                Array(data.totalSteps).fill(0).map((_, stepIdx) => p.ratchetDecay?.[trackIdx]?.[stepIdx] ?? 0)
               ),
               automation: p.automation ?? [],
               macros: [],

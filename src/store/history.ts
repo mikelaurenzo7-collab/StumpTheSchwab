@@ -14,6 +14,8 @@ interface SnapshotTrack {
   effects: TrackEffects;
   noteLength: number;
   nudge: number[];
+  ratchets: number[];
+  ratchetDecay: number[];
   stepLocks: Array<Partial<TrackEffects> | undefined>;
   sampleReverse: boolean;
   samplePitchShift: number;
@@ -57,6 +59,8 @@ function captureSnapshot(): Snapshot {
       effects: { ...t.effects },
       noteLength: t.noteLength,
       nudge: [...t.nudge],
+      ratchets: [...t.ratchets],
+      ratchetDecay: [...t.ratchetDecay],
       stepLocks: [...t.stepLocks],
       sampleReverse: t.sampleReverse,
       samplePitchShift: t.samplePitchShift,
@@ -98,6 +102,8 @@ function restoreSnapshot(snapshot: Snapshot) {
       effects: snapshot.tracks[i]?.effects ?? t.effects,
       noteLength: snapshot.tracks[i]?.noteLength ?? t.noteLength,
       nudge: snapshot.tracks[i]?.nudge ?? t.nudge,
+      ratchets: snapshot.tracks[i]?.ratchets ?? t.ratchets,
+      ratchetDecay: snapshot.tracks[i]?.ratchetDecay ?? t.ratchetDecay,
       stepLocks: snapshot.tracks[i]?.stepLocks ?? t.stepLocks,
       sampleReverse: snapshot.tracks[i]?.sampleReverse ?? t.sampleReverse,
       samplePitchShift: snapshot.tracks[i]?.samplePitchShift ?? t.samplePitchShift,

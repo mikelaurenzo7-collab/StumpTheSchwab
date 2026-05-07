@@ -978,14 +978,28 @@ export function useAudioEngine() {
                   fx.bitCrusher.wet.setValueAtTime(eff.bitCrushOn ? eff.bitCrushWet : 0, restoreAt);
                 }
 
-                // Polyphonic chord support: if noteOverride contains commas, trigger each note
-                if (noteOverride && noteOverride.includes(",")) {
-                  const notes = noteOverride.split(",").filter((n) => n.trim());
-                  notes.forEach((n) => {
-                    triggerSynth(synth, track.sound, time + nudgeOffset, finalVelocity, dur, n.trim());
-                  });
-                } else {
-                  triggerSynth(synth, track.sound, time + nudgeOffset, finalVelocity, dur, noteOverride);
+                // Ratchet: subdivide the step into multiple rapid-fire triggers
+                const ratchetCount = track.ratchets?.[stepIndex] ?? 1;
+                const ratchetDecayAmt = track.ratchetDecay?.[stepIndex] ?? 0;
+                const subCount = Math.max(1, Math.min(8, ratchetCount));
+                const subDur = dur / subCount;
+
+                for (let r = 0; r < subCount; r++) {
+                  const t01 = subCount > 1 ? r / (subCount - 1) : 0;
+                  const velMult = ratchetDecayAmt >= 0
+                    ? 1 - t01 * ratchetDecayAmt
+                    : 1 + (1 - t01) * ratchetDecayAmt;
+                  const rVel = Math.max(0.05, Math.min(1.0, finalVelocity * velMult));
+                  const rTime = time + nudgeOffset + r * subDur;
+
+                  if (noteOverride && noteOverride.includes(",")) {
+                    const notes = noteOverride.split(",").filter((n) => n.trim());
+                    notes.forEach((n) => {
+                      triggerSynth(synth, track.sound, rTime, rVel, subDur, n.trim());
+                    });
+                  } else {
+                    triggerSynth(synth, track.sound, rTime, rVel, subDur, noteOverride);
+                  }
                 }
               }
 
