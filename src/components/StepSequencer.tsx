@@ -23,6 +23,7 @@ const StepCell = memo(function StepCell({
   velocity,
   probability,
   nudge,
+  ratchet,
   isCurrent,
   color,
   onPaint,
@@ -35,6 +36,7 @@ const StepCell = memo(function StepCell({
   velocity: number;
   probability: number;
   nudge: number;
+  ratchet: number;
   isCurrent: boolean;
   color: string;
   onPaint: () => void;
@@ -145,12 +147,20 @@ const StepCell = memo(function StepCell({
           {Math.round(probability * 100)}
         </span>
       )}
-      {hasNudge && (
+      {hasNudge && ratchet <= 1 && (
         <span
           className="absolute top-1 right-1 text-[8px] font-mono leading-none text-yellow-300 font-bold"
           style={{ textShadow: "0 0 3px rgba(0,0,0,0.8)" }}
         >
           {nudge > 0 ? ">" : "<"}
+        </span>
+      )}
+      {active && ratchet > 1 && (
+        <span
+          className="absolute top-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-accent text-[7px] font-bold leading-none text-[#1a1408]"
+          style={{ textShadow: "none" }}
+        >
+          {ratchet}
         </span>
       )}
     </button>
@@ -165,6 +175,7 @@ const TrackRow = memo(function TrackRow({
   steps,
   probabilities,
   nudgeArr,
+  ratchetArr,
   melodic,
   pianoRollOpen,
   currentStep,
@@ -188,6 +199,7 @@ const TrackRow = memo(function TrackRow({
   steps: number[];
   probabilities: number[];
   nudgeArr: number[];
+  ratchetArr: number[];
   melodic: boolean;
   pianoRollOpen: boolean;
   currentStep: number;
@@ -241,6 +253,7 @@ const TrackRow = memo(function TrackRow({
             velocity={velocity}
             probability={probabilities[stepIdx] ?? 1.0}
             nudge={nudgeArr[stepIdx] ?? 0}
+            ratchet={ratchetArr[stepIdx] ?? 1}
             isCurrent={currentStep === stepIdx}
             color={color}
             beatStart={stepIdx > 0 && stepIdx % 4 === 0}
@@ -500,6 +513,7 @@ export function StepSequencer() {
                   steps={track.steps}
                   probabilities={track.probabilities}
                   nudgeArr={track.nudge}
+                  ratchetArr={track.ratchets}
                   melodic={track.sound.melodic}
                   pianoRollOpen={pianoRollTrack === track.id}
                   currentStep={currentStep}

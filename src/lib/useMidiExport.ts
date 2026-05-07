@@ -186,6 +186,30 @@ export function buildMidiFile(state: ReturnType<typeof useEngineStore.getState>)
     }
     return out;
   });
+  const effectiveRatchetsByTrack: number[][] = tracks.map((t, i) => {
+    if (!inSongMode) return [...t.ratchets];
+    const out: number[] = [];
+    for (const patternIdx of chain) {
+      const src =
+        patternIdx === currentPattern
+          ? t.ratchets
+          : patterns[patternIdx]?.ratchets?.[i] ?? Array(totalSteps).fill(1);
+      for (let s = 0; s < totalSteps; s++) out.push(src[s] ?? 1);
+    }
+    return out;
+  });
+  const effectiveRatchetDecayByTrack: number[][] = tracks.map((t, i) => {
+    if (!inSongMode) return [...t.ratchetDecay];
+    const out: number[] = [];
+    for (const patternIdx of chain) {
+      const src =
+        patternIdx === currentPattern
+          ? t.ratchetDecay
+          : patterns[patternIdx]?.ratchetDecay?.[i] ?? Array(totalSteps).fill(0);
+      for (let s = 0; s < totalSteps; s++) out.push(src[s] ?? 0);
+    }
+    return out;
+  });
 
   const trackChunks: Uint8Array[] = [];
 
@@ -219,12 +243,22 @@ export function buildMidiFile(state: ReturnType<typeof useEngineStore.getState>)
       }
 
       const nudgeOffset = (nudgeArr[step] ?? 0) * ticksPerStep;
-      const onTick = Math.max(0, Math.round(step * ticksPerStep + nudgeOffset));
-      const offTick = Math.max(onTick + 1, Math.round((step + 1) * ticksPerStep + nudgeOffset));
-      const vel = Math.max(1, Math.min(127, Math.round(velocity * 127)));
+      const ratchetCount = Math.max(1, Math.min(8, effectiveRatchetsByTrack[trackIdx][step] ?? 1));
+      const ratchetDecayAmt = effectiveRatchetDecayByTrack[trackIdx][step] ?? 0;
+      const subTickLen = ticksPerStep / ratchetCount;
 
-      events.push({ tick: onTick, type: "on", channel, note: midiNote, velocity: vel });
-      events.push({ tick: offTick, type: "off", channel, note: midiNote, velocity: 0 });
+      for (let r = 0; r < ratchetCount; r++) {
+        const t01 = ratchetCount > 1 ? r / (ratchetCount - 1) : 0;
+        const velMult = ratchetDecayAmt >= 0
+          ? 1 - t01 * ratchetDecayAmt
+          : 1 + (1 - t01) * ratchetDecayAmt;
+        const rVel = Math.max(1, Math.min(127, Math.round(velocity * velMult * 127)));
+        const onTick = Math.max(0, Math.round(step * ticksPerStep + nudgeOffset + r * subTickLen));
+        const offTick = Math.max(onTick + 1, Math.round(step * ticksPerStep + nudgeOffset + (r + 1) * subTickLen));
+
+        events.push({ tick: onTick, type: "on", channel, note: midiNote, velocity: rVel });
+        events.push({ tick: offTick, type: "off", channel, note: midiNote, velocity: 0 });
+      }
     }
 
     if (events.length === 0) {

@@ -65,8 +65,15 @@ If the user's message includes a "CURRENT BEAT" JSON block, treat the request as
   * "more sparse"          → remove ear-candy hits (perc, open hat fills), keep skeleton
   * "more energetic"       → add hi-hat density, layer claps, raise velocities
   * "add a fill"           → add tom/perc fills on the last 2–4 steps
-  * "add hi-hat rolls"     → switch to 32 steps if not already, fill hi-hat with 32n triplets/runs near bar end
-  * "swing it" / "looser"  → raise the swing parameter; introduce ghost-note hat variation`;
+  * "add hi-hat rolls"     → use ratchets (2×, 3×, 4×) on hi-hat steps for fast rolls WITHOUT needing 32 steps, or switch to 32 steps for extreme detail
+  * "swing it" / "looser"  → raise the swing parameter; introduce ghost-note hat variation
+
+Ratchets (note repeat):
+- The ratchets field lets you subdivide any step into rapid-fire hits (2× = double, 3× = triplet, 4× = quad, 6× = sixtuplet, 8× = roll).
+- Use ratchets for trap hi-hat rolls, drum fills, flam effects, and creative stutters.
+- This is MORE EFFICIENT than switching to 32 steps just for a few fast notes — a 16-step pattern with 4× ratchet on hi-hat steps sounds identical to a 32-step pattern with every other hat filled.
+- Keep ratchets sparse and intentional. Don't ratchet every step — that defeats the purpose. A few well-placed ratchets create energy and interest.
+- The ratchets field is optional — only include it when the genre/vibe calls for it.`;
 
 const beatTool: Anthropic.Tool = {
   name: "create_beat",
@@ -132,6 +139,21 @@ const beatTool: Anthropic.Tool = {
         },
         required: ["tom", "perc", "bass"],
       },
+      ratchets: {
+        type: "object",
+        description:
+          "Optional per-step ratchet counts for rapid-fire subdivisions. Only include tracks that need ratchets. Each array has length totalSteps. Values: 1 (normal, default), 2 (double), 3 (triplet), 4 (quad), 6 (sixtuplet), 8 (roll). Use for trap hi-hat rolls, fills, flam effects. Keep sparse — a few targeted ratchets, not on every step.",
+        properties: {
+          kick: { type: "array", items: { type: "integer" } },
+          snare: { type: "array", items: { type: "integer" } },
+          hihat: { type: "array", items: { type: "integer" } },
+          openhat: { type: "array", items: { type: "integer" } },
+          clap: { type: "array", items: { type: "integer" } },
+          tom: { type: "array", items: { type: "integer" } },
+          perc: { type: "array", items: { type: "integer" } },
+          bass: { type: "array", items: { type: "integer" } },
+        },
+      },
       explanation: {
         type: "string",
         description:
@@ -160,6 +182,10 @@ interface BeatResult {
     number[]
   >;
   melodicNotes: Record<"tom" | "perc" | "bass", string[]>;
+  ratchets?: Partial<Record<
+    "kick" | "snare" | "hihat" | "openhat" | "clap" | "tom" | "perc" | "bass",
+    number[]
+  >>;
   explanation: string;
 }
 
@@ -328,6 +354,17 @@ export async function POST(req: NextRequest) {
       beat.melodicNotes[key] = Array.from({ length: beat.totalSteps }, (_, i) =>
         typeof arr?.[i] === "string" ? arr[i] : ""
       );
+    }
+
+    if (beat.ratchets && typeof beat.ratchets === "object") {
+      for (const key of trackKeys) {
+        const arr = beat.ratchets[key];
+        if (arr) {
+          beat.ratchets[key] = Array.from({ length: beat.totalSteps }, (_, i) =>
+            Math.max(1, Math.min(8, Math.round(typeof arr[i] === "number" ? arr[i] : 1)))
+          );
+        }
+      }
     }
 
     return NextResponse.json({

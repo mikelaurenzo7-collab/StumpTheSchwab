@@ -55,6 +55,8 @@ type PatternRenderData = {
   notes?: string[][];
   probabilities?: number[][];
   nudge?: number[][];
+  ratchets?: number[][];
+  ratchetDecay?: number[][];
 };
 
 interface PreparedTrackRender {
@@ -63,6 +65,8 @@ interface PreparedTrackRender {
   probabilities: number[];
   notes: string[];
   nudge: number[];
+  ratchets: number[];
+  ratchetDecay: number[];
   audible: boolean;
 }
 
@@ -355,6 +359,28 @@ function prepareRenderData(
     (pattern, trackIdx) => pattern?.nudge?.[trackIdx],
     0,
   );
+  const flatRatchets = flattenPatternArray(
+    tracks,
+    patterns,
+    inSongMode,
+    chain,
+    currentPattern,
+    totalSteps,
+    (track) => track.ratchets,
+    (pattern, trackIdx) => pattern?.ratchets?.[trackIdx],
+    1,
+  );
+  const flatRatchetDecay = flattenPatternArray(
+    tracks,
+    patterns,
+    inSongMode,
+    chain,
+    currentPattern,
+    totalSteps,
+    (track) => track.ratchetDecay,
+    (pattern, trackIdx) => pattern?.ratchetDecay?.[trackIdx],
+    0,
+  );
 
   const hasSolo = tracks.some((track) => track.solo);
   const stepDurationSeconds = getStepDurationSeconds(bpm, totalSteps);
@@ -377,6 +403,8 @@ function prepareRenderData(
       probabilities: flatProbs[index],
       notes: flatNotes[index],
       nudge: flatNudge[index],
+      ratchets: flatRatchets[index],
+      ratchetDecay: flatRatchetDecay[index],
       audible: isTrackAudible(track, hasSolo),
     })),
     inSongMode,
@@ -563,14 +591,28 @@ async function renderOfflineAudio(
           const triggerTime = time + nudgeOffset;
 
           if (synth) {
-            triggerOfflineSynth(
-              synth,
-              trackRender.sourceTrack,
-              triggerTime,
-              trackRender.steps[sequenceStep],
-              noteDuration,
-              noteOverride,
-            );
+            const ratchetCount = Math.max(1, Math.min(8, trackRender.ratchets[sequenceStep] ?? 1));
+            const ratchetDecayAmt = trackRender.ratchetDecay[sequenceStep] ?? 0;
+            const baseVelocity = trackRender.steps[sequenceStep];
+            const subDur = noteDuration / ratchetCount;
+
+            for (let r = 0; r < ratchetCount; r++) {
+              const t01 = ratchetCount > 1 ? r / (ratchetCount - 1) : 0;
+              const velMult = ratchetDecayAmt >= 0
+                ? 1 - t01 * ratchetDecayAmt
+                : 1 + (1 - t01) * ratchetDecayAmt;
+              const rVel = Math.max(0.05, Math.min(1.0, baseVelocity * velMult));
+              const rTime = triggerTime + r * subDur;
+
+              triggerOfflineSynth(
+                synth,
+                trackRender.sourceTrack,
+                rTime,
+                rVel,
+                subDur,
+                noteOverride,
+              );
+            }
           }
 
           renderData.tracks.forEach((targetTrack, targetIndex) => {

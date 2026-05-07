@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
-import { useEngineStore } from "@/store/engine";
+import { useEngineStore, RATCHET_COUNTS } from "@/store/engine";
 import { generateNoteRange } from "@/lib/sounds";
 
 interface StepDetailPopoverProps {
@@ -19,11 +19,15 @@ export function StepDetailPopover({ trackId, step, anchorRect, onClose }: StepDe
   const setStepNudge = useEngineStore((s) => s.setStepNudge);
   const setStepNote = useEngineStore((s) => s.setStepNote);
   const setStepLock = useEngineStore((s) => s.setStepLock);
+  const setStepRatchet = useEngineStore((s) => s.setStepRatchet);
+  const setStepRatchetDecay = useEngineStore((s) => s.setStepRatchetDecay);
 
   const velocity = track?.steps[step] ?? 0;
   const probability = track?.probabilities[step] ?? 1;
   const nudge = track?.nudge[step] ?? 0;
   const note = track?.notes[step] ?? "";
+  const ratchet = track?.ratchets?.[step] ?? 1;
+  const ratchetDecay = track?.ratchetDecay?.[step] ?? 0;
   const isMelodic = track?.sound.melodic ?? false;
   const noteRange = track?.sound.noteRange;
   const stepLock = track?.stepLocks?.[step];
@@ -86,7 +90,8 @@ export function StepDetailPopover({ trackId, step, anchorRect, onClose }: StepDe
 
   const fxLockActive = stepLock && Object.keys(stepLock).length > 0;
   const popoverWidth = 220;
-  const popoverHeight = isMelodic ? 350 : 310;
+  const ratchetExtra = ratchet > 1 ? 50 : 0;
+  const popoverHeight = (isMelodic ? 350 : 310) + 55 + ratchetExtra;
   let left = anchorRect.left + anchorRect.width / 2 - popoverWidth / 2;
   let top = anchorRect.bottom + 6;
 
@@ -170,6 +175,54 @@ export function StepDetailPopover({ trackId, step, anchorRect, onClose }: StepDe
             <span>early</span>
             <span>late</span>
           </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-0.5">
+            <label className="text-[10px] text-muted">Ratchet</label>
+            <span className="text-[10px] font-mono text-accent">
+              {ratchet <= 1 ? "Off" : `${ratchet}×`}
+            </span>
+          </div>
+          <div className="flex gap-0.5">
+            {RATCHET_COUNTS.map((count) => (
+              <button
+                key={count}
+                onClick={() => setStepRatchet(trackId, step, count)}
+                className={`flex-1 rounded py-0.5 text-[9px] font-bold transition-colors ${
+                  ratchet === count
+                    ? "bg-accent text-[#1a1408]"
+                    : "bg-surface-2 text-muted hover:bg-surface-3 hover:text-foreground"
+                }`}
+              >
+                {count === 1 ? "Off" : `${count}×`}
+              </button>
+            ))}
+          </div>
+          {ratchet > 1 && (
+            <div className="mt-1.5">
+              <div className="flex items-center justify-between mb-0.5">
+                <label className="text-[10px] text-muted">Decay</label>
+                <span className="text-[10px] font-mono text-accent">
+                  {ratchetDecay === 0 ? "Flat" : ratchetDecay > 0 ? `↓${Math.round(ratchetDecay * 100)}%` : `↑${Math.round(Math.abs(ratchetDecay) * 100)}%`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-1}
+                max={1}
+                step={0.05}
+                value={ratchetDecay}
+                onChange={(e) => setStepRatchetDecay(trackId, step, parseFloat(e.target.value))}
+                onDoubleClick={() => setStepRatchetDecay(trackId, step, 0)}
+                className="w-full h-1.5 appearance-none rounded-full cursor-pointer"
+              />
+              <div className="flex justify-between text-[8px] text-muted/50 -mt-0.5">
+                <span>crescendo</span>
+                <span>decrescendo</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {isMelodic && notes.length > 0 && (
