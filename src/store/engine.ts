@@ -232,6 +232,7 @@ type StoredPatternData = {
 export const PATTERN_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
 export const MAX_PATTERNS = PATTERN_LABELS.length;
 export const PATTERN_NAME_MAX_LENGTH = 16;
+export const MAX_TRACKS = 24;
 
 // ── AI beat generation types ─────────────────────────────────
 // Track keys here match the order of DEFAULT_KIT in src/lib/sounds.ts.
@@ -450,6 +451,13 @@ export interface EngineState {
   upsertMacro: (macro: MacroControl) => void;
   removeMacro: (macroId: string) => void;
   setMacroValue: (macroId: string, value: number) => void;
+
+  // ── Track management ────────────────────────────────────
+  nextTrackId: number;
+  addTrack: (sound: TrackSound) => void;
+  removeTrack: (trackId: number) => void;
+  duplicateTrack: (trackId: number) => void;
+  moveTrack: (fromIndex: number, toIndex: number) => void;
 }
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -587,7 +595,10 @@ interface SessionData {
   bpm: number;
   swing: number;
   totalSteps: number;
+  nextTrackId?: number;
   tracks: {
+    id?: number;
+    sound?: TrackSound;
     steps: number[];
     notes: string[];
     probabilities?: number[];
@@ -600,7 +611,6 @@ interface SessionData {
     customSampleName?: string | null;
     noteLength?: number;
     nudge?: number[];
-    // Step-level parameter locks — sparse array (null entries = use track default)
     stepLocks?: (Partial<TrackEffects> | null)[];
     sampleReverse?: boolean;
     samplePitchShift?: number;
@@ -632,7 +642,10 @@ function serializeSession(state: EngineState): SessionData {
     swing: state.swing,
     totalSteps: state.totalSteps,
     currentPattern: state.currentPattern,
+    nextTrackId: state.nextTrackId,
     tracks: state.tracks.map((t) => ({
+      id: t.id,
+      sound: t.sound,
       steps: t.steps,
       notes: t.notes,
       probabilities: t.probabilities,
@@ -645,7 +658,6 @@ function serializeSession(state: EngineState): SessionData {
       customSampleName: t.customSampleName,
       noteLength: t.noteLength,
       nudge: t.nudge,
-      // Map undefined entries to null so JSON round-trips correctly
       stepLocks: t.stepLocks.map((s) => s ?? null),
       sampleReverse: t.sampleReverse,
       samplePitchShift: t.samplePitchShift,
@@ -811,6 +823,7 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
   performanceMode: false,
   activeScenes: new Set(),
   trackSlots: Array(DEFAULT_KIT.length).fill(0),
+  nextTrackId: DEFAULT_KIT.length,
 
   sampleLibrary: [],
   sampleCategories: ["Drums", "Bass", "Melodic", "FX", "Vocals", "Loops"],
@@ -1978,6 +1991,8 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       if (!raw) return false;
       const data: SessionData = JSON.parse(raw);
       pushHistory();
+      const hasSoundData = data.tracks.some((t) => t.sound);
+      const trackCount = data.tracks.length;
       set((state) => ({
         bpm: data.bpm,
         swing: data.swing,
@@ -1985,52 +2000,73 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         playbackState: "stopped",
         currentStep: -1,
         currentPattern: data.currentPattern ?? 0,
-        tracks: state.tracks.map((t, i) => ({
-          ...t,
-          steps: data.tracks[i]?.steps ?? t.steps,
-          notes: data.tracks[i]?.notes ?? t.notes.map(() => ""),
-          probabilities: data.tracks[i]?.probabilities ?? t.probabilities.map(() => 1.0),
-          volume: data.tracks[i]?.volume ?? t.volume,
-          pan: data.tracks[i]?.pan ?? t.pan,
-          muted: data.tracks[i]?.muted ?? t.muted,
-          solo: data.tracks[i]?.solo ?? t.solo,
-          // Merge defaults onto saved effects so older sessions pick up new
-          // fields (sidechain) without errors.
-          effects: { ...DEFAULT_EFFECTS, ...(data.tracks[i]?.effects ?? {}) },
-          customSampleUrl: data.tracks[i]?.customSampleUrl ?? null,
-          customSampleName: data.tracks[i]?.customSampleName ?? null,
-          noteLength: data.tracks[i]?.noteLength ?? 1.0,
-          nudge: data.tracks[i]?.nudge ?? Array(data.totalSteps).fill(0),
-          // Restore step locks: null entries (from JSON) become undefined
-          stepLocks: data.tracks[i]?.stepLocks
-            ? data.tracks[i].stepLocks!.map((s) => s ?? undefined)
-            : Array(data.totalSteps).fill(undefined),
-          sampleReverse: data.tracks[i]?.sampleReverse ?? false,
-          samplePitchShift: data.tracks[i]?.samplePitchShift ?? 0,
-        })),
+        nextTrackId: data.nextTrackId ?? Math.max(DEFAULT_KIT.length, trackCount),
+        tracks: hasSoundData
+          ? data.tracks.map((dt, i) => ({
+              id: dt.id ?? i,
+              sound: dt.sound ?? DEFAULT_KIT[i] ?? DEFAULT_KIT[0],
+              steps: dt.steps,
+              notes: dt.notes ?? Array(data.totalSteps).fill(""),
+              probabilities: dt.probabilities ?? Array(data.totalSteps).fill(1.0),
+              volume: dt.volume,
+              pan: dt.pan ?? 0,
+              muted: dt.muted,
+              solo: dt.solo,
+              effects: { ...DEFAULT_EFFECTS, ...(dt.effects ?? {}) },
+              customSampleUrl: dt.customSampleUrl ?? null,
+              customSampleName: dt.customSampleName ?? null,
+              noteLength: dt.noteLength ?? 1.0,
+              nudge: dt.nudge ?? Array(data.totalSteps).fill(0),
+              stepLocks: dt.stepLocks
+                ? dt.stepLocks.map((s) => s ?? undefined)
+                : Array(data.totalSteps).fill(undefined),
+              sampleReverse: dt.sampleReverse ?? false,
+              samplePitchShift: dt.samplePitchShift ?? 0,
+            }))
+          : state.tracks.map((t, i) => ({
+              ...t,
+              steps: data.tracks[i]?.steps ?? t.steps,
+              notes: data.tracks[i]?.notes ?? t.notes.map(() => ""),
+              probabilities: data.tracks[i]?.probabilities ?? t.probabilities.map(() => 1.0),
+              volume: data.tracks[i]?.volume ?? t.volume,
+              pan: data.tracks[i]?.pan ?? t.pan,
+              muted: data.tracks[i]?.muted ?? t.muted,
+              solo: data.tracks[i]?.solo ?? t.solo,
+              effects: { ...DEFAULT_EFFECTS, ...(data.tracks[i]?.effects ?? {}) },
+              customSampleUrl: data.tracks[i]?.customSampleUrl ?? null,
+              customSampleName: data.tracks[i]?.customSampleName ?? null,
+              noteLength: data.tracks[i]?.noteLength ?? 1.0,
+              nudge: data.tracks[i]?.nudge ?? Array(data.totalSteps).fill(0),
+              stepLocks: data.tracks[i]?.stepLocks
+                ? data.tracks[i].stepLocks!.map((s) => s ?? undefined)
+                : Array(data.totalSteps).fill(undefined),
+              sampleReverse: data.tracks[i]?.sampleReverse ?? false,
+              samplePitchShift: data.tracks[i]?.samplePitchShift ?? 0,
+            })),
         patterns: data.patterns
           ? data.patterns.map((p, i) => ({
               name: p.name,
-              steps: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+              steps: Array.from({ length: trackCount }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(0).map((_, stepIdx) => p.steps[trackIdx]?.[stepIdx] ?? 0)
               ),
-              notes: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+              notes: Array.from({ length: trackCount }, (_, trackIdx) =>
                 Array(data.totalSteps).fill("").map((_, stepIdx) => p.notes?.[trackIdx]?.[stepIdx] ?? "")
               ),
-              probabilities: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+              probabilities: Array.from({ length: trackCount }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(1.0).map((_, stepIdx) =>
                   p.probabilities?.[trackIdx]?.[stepIdx] ??
                   state.patterns[i]?.probabilities[trackIdx]?.[stepIdx] ??
                   1.0
                 )
               ),
-              nudge: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
+              nudge: Array.from({ length: trackCount }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(0).map((_, stepIdx) => p.nudge?.[trackIdx]?.[stepIdx] ?? 0)
               ),
               automation: p.automation ?? [],
               macros: [],
             }))
           : state.patterns,
+        trackSlots: Array(trackCount).fill(data.currentPattern ?? 0),
         chain: data.chain ?? [],
         chainMeta: data.chainMeta ?? (data.chain ?? []).map(() => ({})),
         songMode: data.songMode ?? false,
@@ -2559,5 +2595,141 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
           : p
       ),
     }));
+  },
+
+  // ── Track management ─────────────────────────────────────────
+  addTrack: (sound) => {
+    pushHistory();
+    set((state) => {
+      if (state.tracks.length >= MAX_TRACKS) return state;
+      const id = state.nextTrackId;
+      const ts = state.totalSteps;
+      const newTrack: Track = {
+        id,
+        sound,
+        steps: Array(ts).fill(0),
+        notes: Array(ts).fill(""),
+        probabilities: Array(ts).fill(1.0),
+        volume: 0.75,
+        pan: 0,
+        muted: false,
+        solo: false,
+        effects: { ...DEFAULT_EFFECTS },
+        customSampleUrl: null,
+        customSampleName: null,
+        noteLength: 1.0,
+        nudge: Array(ts).fill(0),
+        stepLocks: Array(ts).fill(undefined),
+        sampleReverse: false,
+        samplePitchShift: 0,
+      };
+      return {
+        tracks: [...state.tracks, newTrack],
+        patterns: state.patterns.map((p) => ({
+          ...p,
+          steps: [...p.steps, Array(ts).fill(0)],
+          notes: [...p.notes, Array(ts).fill("")],
+          probabilities: [...p.probabilities, Array(ts).fill(1.0)],
+          nudge: [...p.nudge, Array(ts).fill(0)],
+        })),
+        trackSlots: [...state.trackSlots, state.currentPattern],
+        nextTrackId: id + 1,
+      };
+    });
+  },
+
+  removeTrack: (trackId) => {
+    pushHistory();
+    set((state) => {
+      if (state.tracks.length <= 1) return state;
+      const idx = state.tracks.findIndex((t) => t.id === trackId);
+      if (idx === -1) return state;
+      return {
+        tracks: state.tracks.filter((t) => t.id !== trackId),
+        patterns: state.patterns.map((p) => ({
+          ...p,
+          steps: p.steps.filter((_, i) => i !== idx),
+          notes: p.notes.filter((_, i) => i !== idx),
+          probabilities: p.probabilities.filter((_, i) => i !== idx),
+          nudge: p.nudge.filter((_, i) => i !== idx),
+        })),
+        trackSlots: state.trackSlots.filter((_, i) => i !== idx),
+        pianoRollTrack: state.pianoRollTrack === trackId ? null : state.pianoRollTrack,
+      };
+    });
+  },
+
+  duplicateTrack: (trackId) => {
+    pushHistory();
+    set((state) => {
+      if (state.tracks.length >= MAX_TRACKS) return state;
+      const idx = state.tracks.findIndex((t) => t.id === trackId);
+      if (idx === -1) return state;
+      const source = state.tracks[idx];
+      const id = state.nextTrackId;
+      const newTrack: Track = {
+        ...source,
+        id,
+        sound: { ...source.sound, name: `${source.sound.name} 2` },
+        steps: [...source.steps],
+        notes: [...source.notes],
+        probabilities: [...source.probabilities],
+        effects: { ...source.effects },
+        nudge: [...source.nudge],
+        stepLocks: source.stepLocks.map((s) => (s ? { ...s } : undefined)),
+        muted: false,
+        solo: false,
+      };
+      const insertAt = idx + 1;
+      const spliceIn = <T>(arr: T[], item: T): T[] => {
+        const next = [...arr];
+        next.splice(insertAt, 0, item);
+        return next;
+      };
+      return {
+        tracks: spliceIn(state.tracks, newTrack),
+        patterns: state.patterns.map((p) => ({
+          ...p,
+          steps: spliceIn(p.steps, [...(p.steps[idx] ?? Array(state.totalSteps).fill(0))]),
+          notes: spliceIn(p.notes, [...(p.notes[idx] ?? Array(state.totalSteps).fill(""))]),
+          probabilities: spliceIn(p.probabilities, [...(p.probabilities[idx] ?? Array(state.totalSteps).fill(1.0))]),
+          nudge: spliceIn(p.nudge, [...(p.nudge[idx] ?? Array(state.totalSteps).fill(0))]),
+        })),
+        trackSlots: spliceIn(state.trackSlots, state.trackSlots[idx] ?? state.currentPattern),
+        nextTrackId: id + 1,
+      };
+    });
+  },
+
+  moveTrack: (fromIndex, toIndex) => {
+    pushHistory();
+    set((state) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= state.tracks.length ||
+        toIndex >= state.tracks.length
+      ) {
+        return state;
+      }
+      const reorder = <T>(arr: T[]): T[] => {
+        const next = [...arr];
+        const [item] = next.splice(fromIndex, 1);
+        next.splice(toIndex, 0, item);
+        return next;
+      };
+      return {
+        tracks: reorder(state.tracks),
+        patterns: state.patterns.map((p) => ({
+          ...p,
+          steps: reorder(p.steps),
+          notes: reorder(p.notes),
+          probabilities: reorder(p.probabilities),
+          nudge: reorder(p.nudge),
+        })),
+        trackSlots: reorder(state.trackSlots),
+      };
+    });
   },
 }));
