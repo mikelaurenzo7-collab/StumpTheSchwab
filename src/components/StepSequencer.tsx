@@ -1,9 +1,10 @@
 "use client";
 
-import { useEngineStore, nextProbability } from "@/store/engine";
+import { useEngineStore, nextProbability, MAX_TRACKS } from "@/store/engine";
 import { useCallback, memo, useEffect, useRef, useState } from "react";
 import { EuclideanPopover } from "@/components/EuclideanPopover";
 import { StepDetailPopover } from "@/components/StepDetailPopover";
+import { TRACK_TEMPLATES, TRACK_COLORS, type TrackSound } from "@/lib/sounds";
 
 // Paint mode lives in a module-level ref-style holder so onMouseEnter on a
 // memoized cell can read it without re-render churn. Only one drag is active
@@ -160,6 +161,8 @@ const StepCell = memo(function StepCell({
 // ── Track Row ──────────────────────────────────────────────────
 const TrackRow = memo(function TrackRow({
   trackId,
+  trackIndex,
+  trackCount,
   name,
   color,
   steps,
@@ -181,8 +184,14 @@ const TrackRow = memo(function TrackRow({
   onHumanizeTrack,
   onOpenEuclidean,
   onCloseEuclidean,
+  onDuplicate,
+  onRemove,
+  onMoveUp,
+  onMoveDown,
 }: {
   trackId: number;
+  trackIndex: number;
+  trackCount: number;
   name: string;
   color: string;
   steps: number[];
@@ -204,32 +213,60 @@ const TrackRow = memo(function TrackRow({
   onHumanizeTrack: (trackId: number) => void;
   onOpenEuclidean: (trackId: number) => void;
   onCloseEuclidean: () => void;
+  onDuplicate: (trackId: number) => void;
+  onRemove: (trackId: number) => void;
+  onMoveUp: (index: number) => void;
+  onMoveDown: (index: number) => void;
 }) {
   return (
     <div className="relative min-w-max rounded-md border border-border bg-surface-2 p-1.5 shadow-[0_8px_18px_rgba(0,0,0,0.18)]">
-      {/* Track label */}
-      <div
-        className={`sticky left-0 z-20 flex w-32 shrink-0 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1 pr-2 backdrop-blur-sm ${
-          melodic ? "cursor-pointer hover:opacity-80" : ""
-        }`}
-        onClick={() => melodic && onTogglePianoRoll(trackId)}
-        title={melodic ? `${pianoRollOpen ? "Close" : "Open"} piano roll` : ""}
-      >
-        {/* Track color rail anchors the row and separates instruments at scan speed. */}
+      {/* Track label + management */}
+      <div className="sticky left-0 z-20 flex w-36 shrink-0 flex-col gap-0.5 rounded-md border border-border bg-surface-2 px-2 py-1 backdrop-blur-sm">
         <div
-          className={`h-7 w-1.5 shrink-0 rounded-full ${
-             pianoRollOpen ? "ring-2 ring-accent ring-offset-1 ring-offset-background" : ""
-           }`}
-          style={{ backgroundColor: color }}
-        />
-        <div className="min-w-0">
-          <span className={`block truncate text-[12px] font-semibold tracking-tight leading-tight ${pianoRollOpen ? "text-accent" : "text-foreground"}`}>
-            {name}
-            {melodic && <span className="ml-1 text-[9px] opacity-60">♪</span>}
-          </span>
-          <span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-muted/80 leading-tight">
-            {melodic ? "Piano" : "Rhythm"}
-          </span>
+          className={`flex items-center gap-2 ${melodic ? "cursor-pointer hover:opacity-80" : ""}`}
+          onClick={() => melodic && onTogglePianoRoll(trackId)}
+          title={melodic ? `${pianoRollOpen ? "Close" : "Open"} piano roll` : ""}
+        >
+          <div
+            className={`h-7 w-1.5 shrink-0 rounded-full ${
+               pianoRollOpen ? "ring-2 ring-accent ring-offset-1 ring-offset-background" : ""
+             }`}
+            style={{ backgroundColor: color }}
+          />
+          <div className="min-w-0 flex-1">
+            <span className={`block truncate text-[12px] font-semibold tracking-tight leading-tight ${pianoRollOpen ? "text-accent" : "text-foreground"}`}>
+              {name}
+              {melodic && <span className="ml-1 text-[9px] opacity-60">♪</span>}
+            </span>
+            <span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-muted/80 leading-tight">
+              {melodic ? "Piano" : "Rhythm"}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-px">
+          <button
+            onClick={(e) => { e.stopPropagation(); onMoveUp(trackIndex); }}
+            disabled={trackIndex === 0}
+            className="h-4 w-4 rounded text-[8px] text-muted hover:text-foreground disabled:opacity-20"
+            title="Move up"
+          >▲</button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onMoveDown(trackIndex); }}
+            disabled={trackIndex === trackCount - 1}
+            className="h-4 w-4 rounded text-[8px] text-muted hover:text-foreground disabled:opacity-20"
+            title="Move down"
+          >▼</button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onDuplicate(trackId); }}
+            className="h-4 rounded px-1 text-[8px] font-bold text-muted hover:bg-accent/15 hover:text-accent"
+            title="Duplicate track"
+          >DUP</button>
+          <button
+            onClick={(e) => { e.stopPropagation(); onRemove(trackId); }}
+            disabled={trackCount <= 1}
+            className="h-4 rounded px-1 text-[8px] font-bold text-muted hover:bg-danger/20 hover:text-danger disabled:opacity-20"
+            title="Remove track"
+          >DEL</button>
         </div>
       </div>
 
@@ -340,7 +377,14 @@ export function StepSequencer() {
   const humanize = useEngineStore((s) => s.humanize);
   const canPaste = useEngineStore((s) => s.trackClipboard !== null);
 
+  const addTrack = useEngineStore((s) => s.addTrack);
+  const removeTrack = useEngineStore((s) => s.removeTrack);
+  const duplicateTrack = useEngineStore((s) => s.duplicateTrack);
+  const moveTrack = useEngineStore((s) => s.moveTrack);
+  const trackCount = useEngineStore((s) => s.tracks.length);
+
   const [euclideanTrack, setEuclideanTrack] = useState<number | null>(null);
+  const [addPickerOpen, setAddPickerOpen] = useState(false);
   const [detailStep, setDetailStep] = useState<{
     trackId: number;
     step: number;
@@ -433,6 +477,36 @@ export function StepSequencer() {
 
   const handleCloseEuclidean = useCallback(() => setEuclideanTrack(null), []);
 
+  const handleDuplicate = useCallback(
+    (trackId: number) => duplicateTrack(trackId),
+    [duplicateTrack]
+  );
+
+  const handleRemove = useCallback(
+    (trackId: number) => removeTrack(trackId),
+    [removeTrack]
+  );
+
+  const handleMoveUp = useCallback(
+    (index: number) => { if (index > 0) moveTrack(index, index - 1); },
+    [moveTrack]
+  );
+
+  const handleMoveDown = useCallback(
+    (index: number) => { if (index < trackCount - 1) moveTrack(index, index + 1); },
+    [moveTrack, trackCount]
+  );
+
+  const handleAddTrack = useCallback(
+    (sound: TrackSound) => {
+      const usedColors = new Set(tracks.map((t) => t.sound.color));
+      const freshColor = TRACK_COLORS.find((c) => !usedColors.has(c)) ?? TRACK_COLORS[tracks.length % TRACK_COLORS.length];
+      addTrack({ ...sound, color: freshColor });
+      setAddPickerOpen(false);
+    },
+    [addTrack, tracks]
+  );
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {detailStep && (
@@ -469,7 +543,7 @@ export function StepSequencer() {
           <div className="min-w-max p-2">
             <div className="sticky top-0 z-30 mb-1.5 rounded-md border border-border bg-surface-2 px-2 py-1 backdrop-blur-sm">
               <div className="flex items-center gap-2">
-                <div className="w-32 shrink-0 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
+                <div className="w-36 shrink-0 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
                   Track
                 </div>
                 <div className="mx-2 flex items-center gap-0.5">
@@ -491,10 +565,12 @@ export function StepSequencer() {
             </div>
 
             <div className="flex flex-col gap-1.5 pb-1">
-              {tracks.map((track) => (
+              {tracks.map((track, idx) => (
                 <TrackRow
                   key={track.id}
                   trackId={track.id}
+                  trackIndex={idx}
+                  trackCount={tracks.length}
                   name={track.sound.name}
                   color={track.sound.color}
                   steps={track.steps}
@@ -516,12 +592,101 @@ export function StepSequencer() {
                   onHumanizeTrack={handleHumanizeTrack}
                   onOpenEuclidean={handleOpenEuclidean}
                   onCloseEuclidean={handleCloseEuclidean}
+                  onDuplicate={handleDuplicate}
+                  onRemove={handleRemove}
+                  onMoveUp={handleMoveUp}
+                  onMoveDown={handleMoveDown}
                 />
               ))}
+
+              {/* Add Track */}
+              {tracks.length < MAX_TRACKS && (
+                <div className="relative">
+                  <button
+                    onClick={() => setAddPickerOpen((v) => !v)}
+                    className={`flex w-full items-center justify-center gap-2 rounded-md border border-dashed px-3 py-2 text-[11px] font-semibold transition-colors ${
+                      addPickerOpen
+                        ? "border-accent bg-accent/10 text-accent"
+                        : "border-border text-muted hover:border-accent/40 hover:bg-surface-3 hover:text-foreground"
+                    }`}
+                  >
+                    <span className="text-base leading-none">+</span>
+                    Add Track
+                    <span className="font-mono text-[9px] text-muted">({tracks.length}/{MAX_TRACKS})</span>
+                  </button>
+                  {addPickerOpen && (
+                    <AddTrackPicker
+                      onSelect={handleAddTrack}
+                      onClose={() => setAddPickerOpen(false)}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Add Track Picker ────────────────────────────────────────
+const TEMPLATE_GROUPS: { label: string; filter: (s: TrackSound) => boolean }[] = [
+  { label: "Drums", filter: (s) => !s.melodic },
+  { label: "Melodic", filter: (s) => s.melodic },
+];
+
+function AddTrackPicker({
+  onSelect,
+  onClose,
+}: {
+  onSelect: (sound: TrackSound) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [onClose]);
+
+  return (
+    <div
+      ref={ref}
+      className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-surface p-2 shadow-[0_20px_60px_rgba(0,0,0,0.5)]"
+    >
+      {TEMPLATE_GROUPS.map((group) => {
+        const items = TRACK_TEMPLATES.filter(group.filter);
+        if (items.length === 0) return null;
+        return (
+          <div key={group.label} className="mb-2 last:mb-0">
+            <div className="mb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-muted">
+              {group.label}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {items.map((tpl) => (
+                <button
+                  key={tpl.name}
+                  onClick={() => onSelect(tpl)}
+                  className="flex items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 py-1.5 text-[11px] font-medium transition-colors hover:border-accent/40 hover:bg-surface-3"
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: tpl.color }}
+                  />
+                  {tpl.name}
+                  {tpl.melodic && (
+                    <span className="text-[9px] text-muted">♪</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

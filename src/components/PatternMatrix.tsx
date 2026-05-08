@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useEngineStore, PATTERN_LABELS, MAX_PATTERNS } from "@/store/engine";
-import { DEFAULT_KIT } from "@/lib/sounds";
+
 
 /**
  * Pattern Matrix — Ableton-style clip launcher
@@ -108,8 +108,8 @@ export function PatternMatrix() {
       {/* Grid rows */}
       <div className="flex flex-col gap-1">
         {tracks.map((track, tIdx) => {
-          const trackName = track.customSampleName || DEFAULT_KIT[tIdx]?.name || `T${tIdx + 1}`;
-          const trackColor = DEFAULT_KIT[tIdx]?.color || "#8b5cf6";
+          const trackName = track.customSampleName || track.sound.name || `T${tIdx + 1}`;
+          const trackColor = track.sound.color || "#8b5cf6";
 
           return (
             <div key={tIdx} className="flex items-center gap-1">

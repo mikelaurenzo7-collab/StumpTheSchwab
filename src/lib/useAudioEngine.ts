@@ -754,6 +754,135 @@ export function useAudioEngine() {
     return unsub;
   }, []);
 
+  // Sync audio graph when tracks are added, removed, or reordered
+  useEffect(() => {
+    let prevTrackIds = useEngineStore.getState().tracks.map((t) => t.id);
+
+    const unsub = useEngineStore.subscribe((state) => {
+      if (!initializedRef.current) return;
+      const currentIds = state.tracks.map((t) => t.id);
+      if (
+        currentIds.length === prevTrackIds.length &&
+        currentIds.every((id, i) => id === prevTrackIds[i])
+      )
+        return;
+
+      const masterChain = masterChainRef.current;
+      if (!masterChain) return;
+
+      const nodeMap = new Map<
+        number,
+        {
+          synth: SynthNode;
+          gain: Tone.Gain;
+          duckGain: Tone.Gain;
+          panner: Tone.Panner;
+          fx: TrackFXChain;
+          meter: Tone.Meter;
+          panLfo: Tone.LFO;
+          modLfo: { lfo: Tone.LFO; target: ModLfoTarget | null };
+        }
+      >();
+      prevTrackIds.forEach((id, i) => {
+        nodeMap.set(id, {
+          synth: synthsRef.current[i],
+          gain: gainNodesRef.current[i],
+          duckGain: duckGainsRef.current[i],
+          panner: panNodesRef.current[i],
+          fx: fxChainsRef.current[i],
+          meter: trackMetersRef.current[i],
+          panLfo: panLfosRef.current[i],
+          modLfo: modLfosRef.current[i],
+        });
+      });
+
+      const removedIds = prevTrackIds.filter((id) => !currentIds.includes(id));
+      removedIds.forEach((id) => {
+        const nodes = nodeMap.get(id);
+        if (!nodes) return;
+        nodes.synth?.dispose();
+        nodes.gain?.dispose();
+        nodes.duckGain?.dispose();
+        nodes.panner?.dispose();
+        nodes.meter?.dispose();
+        if (nodes.panLfo?.state === "started") nodes.panLfo.stop();
+        nodes.panLfo?.dispose();
+        if (nodes.modLfo?.lfo.state === "started") nodes.modLfo.lfo.stop();
+        nodes.modLfo?.lfo.dispose();
+        nodes.fx?.bitCrusher.dispose();
+        nodes.fx?.chorus.dispose();
+        nodes.fx?.drive.dispose();
+        nodes.fx?.filter.dispose();
+        nodes.fx?.delay.dispose();
+        nodes.fx?.reverb.dispose();
+        nodes.fx?.delayGain.dispose();
+        nodes.fx?.reverbGain.dispose();
+        nodes.fx?.dryGain.dispose();
+        nodeMap.delete(id);
+      });
+
+      const addedIds = currentIds.filter((id) => !prevTrackIds.includes(id));
+      addedIds.forEach((id) => {
+        const track = state.tracks.find((t) => t.id === id);
+        if (!track) return;
+
+        const panner = new Tone.Panner(track.pan).connect(masterChain.gain);
+        const duckGain = new Tone.Gain(1).connect(panner);
+        const gain = new Tone.Gain(track.volume).connect(duckGain);
+        const meter = new Tone.Meter({ smoothing: 0.8 });
+        duckGain.connect(meter);
+
+        const fx = createTrackFX(gain);
+        applyTrackFX(fx, track.effects);
+
+        let synth: SynthNode;
+        if (track.customSampleUrl) {
+          const player = new Tone.Player({ url: track.customSampleUrl });
+          player.reverse = track.sampleReverse;
+          if (track.samplePitchShift !== 0) {
+            player.playbackRate = Math.pow(2, track.samplePitchShift / 12);
+          }
+          synth = player;
+        } else {
+          synth = createSynth(track.sound);
+        }
+        synth.connect(fx.bitCrusher);
+
+        const panLfo = new Tone.LFO({
+          frequency: track.effects.panLfoRate,
+          type: track.effects.panLfoShape,
+          min: -track.effects.panLfoDepth,
+          max: track.effects.panLfoDepth,
+        });
+        panLfo.connect(panner.pan);
+        if (track.effects.panLfoOn) panLfo.start();
+
+        const modLfo = new Tone.LFO({
+          frequency: track.effects.modLfoRate,
+          type: track.effects.modLfoShape,
+          min: 0,
+          max: 0,
+        });
+        const modEntry = { lfo: modLfo, target: null as ModLfoTarget | null };
+        routeModLfo(modEntry, track.effects, fx, gain);
+
+        nodeMap.set(id, { synth, gain, duckGain, panner, fx, meter, panLfo, modLfo: modEntry });
+      });
+
+      synthsRef.current = currentIds.map((id) => nodeMap.get(id)!.synth);
+      gainNodesRef.current = currentIds.map((id) => nodeMap.get(id)!.gain);
+      duckGainsRef.current = currentIds.map((id) => nodeMap.get(id)!.duckGain);
+      panNodesRef.current = currentIds.map((id) => nodeMap.get(id)!.panner);
+      fxChainsRef.current = currentIds.map((id) => nodeMap.get(id)!.fx);
+      trackMetersRef.current = currentIds.map((id) => nodeMap.get(id)!.meter);
+      panLfosRef.current = currentIds.map((id) => nodeMap.get(id)!.panLfo);
+      modLfosRef.current = currentIds.map((id) => nodeMap.get(id)!.modLfo);
+
+      prevTrackIds = currentIds;
+    });
+    return unsub;
+  }, []);
+
   // Sync master bus
   useEffect(() => {
     const unsub = useEngineStore.subscribe((state) => {
