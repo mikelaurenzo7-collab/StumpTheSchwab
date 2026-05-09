@@ -62,6 +62,7 @@ const SHORTCUTS: ShortcutGroup[] = [
     items: [
       { keys: ["G"], label: "Generate beat with Studio AI" },
       { keys: ["H"], label: "Humanize all tracks" },
+      { keys: ["S"], label: "Toggle scale snap" },
       { keys: ["F"], label: "Open Fill Engine panel" },
       { keys: ["?"], label: "Toggle this help overlay" },
     ],

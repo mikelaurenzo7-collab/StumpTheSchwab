@@ -2,6 +2,7 @@
 
 import { useEngineStore } from "@/store/engine";
 import { generateNoteRange, isBlackKey } from "@/lib/sounds";
+import { isNoteInScale, isNoteRoot } from "@/lib/scales";
 import { memo, useRef, useState } from "react";
 
 // ── Single Note Cell ──────────────────────────────────────────
@@ -11,6 +12,8 @@ const NoteCell = memo(function NoteCell({
   isCurrent,
   color,
   beatStart,
+  inScale,
+  isRoot,
   onMouseDown,
   onMouseEnter,
 }: {
@@ -19,6 +22,8 @@ const NoteCell = memo(function NoteCell({
   isCurrent: boolean;
   color: string;
   beatStart: boolean;
+  inScale: boolean;
+  isRoot: boolean;
   onMouseDown: () => void;
   onMouseEnter: () => void;
 }) {
@@ -31,6 +36,8 @@ const NoteCell = memo(function NoteCell({
         ${beatStart ? "ml-0.5" : ""}
         ${active ? "border-transparent" : "border-border/20 hover:border-border/40"}
         ${isCurrent && !active ? "bg-accent/10" : ""}
+        ${!inScale && !active ? "opacity-25" : ""}
+        ${isRoot && !active ? "bg-accent/8" : ""}
       `}
     >
       {active && (
@@ -53,6 +60,9 @@ export function PianoRoll() {
   const currentStep = useEngineStore((s) => s.currentStep);
   const pianoRollToggleNote = useEngineStore((s) => s.pianoRollToggleNote);
   const setPianoRollTrack = useEngineStore((s) => s.setPianoRollTrack);
+  const scaleRoot = useEngineStore((s) => s.scaleRoot);
+  const scaleType = useEngineStore((s) => s.scaleType);
+  const scaleSnap = useEngineStore((s) => s.scaleSnap);
 
   const [isPainting, setIsPainting] = useState(false);
   const paintModeRef = useRef<"add" | "remove">("add");
@@ -72,6 +82,7 @@ export function PianoRoll() {
   const handleMouseDown = (step: number, note: string) => {
     const stepNotes = track.notes[step] ? track.notes[step].split(",") : [];
     const isActive = track.steps[step] > 0 && stepNotes.includes(note);
+    if (!isActive && scaleSnap && scaleType !== "chromatic" && !isNoteInScale(note, scaleRoot, scaleType)) return;
     paintModeRef.current = isActive ? "remove" : "add";
     paintNoteRef.current = note;
     lastPaintedRef.current = `${step}-${note}`;
@@ -88,6 +99,7 @@ export function PianoRoll() {
     const stepNotes = track.notes[step] ? track.notes[step].split(",") : [];
     const isActive = track.steps[step] > 0 && stepNotes.includes(note);
     if (paintModeRef.current === "add" && !isActive) {
+      if (scaleSnap && scaleType !== "chromatic" && !isNoteInScale(note, scaleRoot, scaleType)) return;
       pianoRollToggleNote(pianoRollTrack, step, note);
     } else if (paintModeRef.current === "remove" && isActive) {
       pianoRollToggleNote(pianoRollTrack, step, note);
@@ -114,16 +126,33 @@ export function PianoRoll() {
           <span className="text-sm font-medium text-foreground">
             {track.sound.name} — Piano Roll
           </span>
+          {scaleType !== "chromatic" && (
+            <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent">
+              {scaleRoot} {scaleType === "minor" ? "min" : scaleType === "major" ? "maj" : scaleType}
+              {scaleSnap ? " · snap" : ""}
+            </span>
+          )}
           <span className="pill-badge rounded-full px-2 py-1 text-[10px] font-semibold">
-            Click to place notes. Drag to paint.
+            {scaleSnap && scaleType !== "chromatic" ? "Snap to scale active" : "Click to place notes. Drag to paint."}
           </span>
         </div>
-        <button
-          onClick={() => setPianoRollTrack(null)}
-          className="button-secondary rounded-xl px-3 py-1 text-sm"
-        >
-          Close
-        </button>
+        <div className="flex items-center gap-2">
+          {scaleType !== "chromatic" && (
+            <button
+              onClick={() => useEngineStore.getState().fitPatternToScale()}
+              className="button-secondary rounded-xl px-3 py-1 text-[10px] font-bold uppercase tracking-wider hover:text-accent"
+              title="Snap all out-of-scale notes to the nearest in-scale note"
+            >
+              Fit to scale
+            </button>
+          )}
+          <button
+            onClick={() => setPianoRollTrack(null)}
+            className="button-secondary rounded-xl px-3 py-1 text-sm"
+          >
+            Close
+          </button>
+        </div>
       </div>
 
       {/* Grid */}
@@ -150,6 +179,8 @@ export function PianoRoll() {
           {notesTopDown.map((note) => {
             const black = isBlackKey(note);
             const isC = note.startsWith("C") && !note.startsWith("C#");
+            const inScale = scaleType === "chromatic" || isNoteInScale(note, scaleRoot, scaleType);
+            const noteIsRoot = isNoteRoot(note, scaleRoot);
 
             return (
               <div key={note} className="flex items-center gap-0">
@@ -157,11 +188,17 @@ export function PianoRoll() {
                 <div
                   className={`w-14 shrink-0 flex items-center justify-end pr-2 h-5 ${
                     black ? "bg-surface" : ""
-                  } ${isC ? "border-t border-border/30" : ""}`}
+                  } ${isC ? "border-t border-border/30" : ""} ${
+                    noteIsRoot && scaleType !== "chromatic" ? "bg-accent/10" : ""
+                  }`}
                 >
                   <span
                     className={`text-[9px] font-mono ${
-                      black ? "text-muted/60" : "text-muted"
+                      noteIsRoot && scaleType !== "chromatic"
+                        ? "font-bold text-accent"
+                        : inScale
+                          ? black ? "text-muted/60" : "text-muted"
+                          : "text-muted/25"
                     } ${isC ? "font-bold" : ""}`}
                   >
                     {note}
@@ -176,7 +213,6 @@ export function PianoRoll() {
                 >
                   {track.steps.map((velocity, stepIdx) => {
                     const stepNote = track.notes[stepIdx];
-                    // Polyphonic chord support: check if this note is included in a comma-separated list
                     const stepNotes = stepNote ? stepNote.split(",") : [];
                     const isActiveHere = velocity > 0 && stepNotes.includes(note);
 
@@ -188,6 +224,8 @@ export function PianoRoll() {
                         isCurrent={currentStep === stepIdx}
                         color={track.sound.color}
                         beatStart={stepIdx > 0 && stepIdx % 4 === 0}
+                        inScale={inScale}
+                        isRoot={noteIsRoot && scaleType !== "chromatic"}
                         onMouseDown={() => handleMouseDown(stepIdx, note)}
                         onMouseEnter={() => handleMouseEnter(stepIdx, note)}
                       />
