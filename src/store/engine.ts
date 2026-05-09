@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { DEFAULT_KIT, type TrackSound } from "@/lib/sounds";
 import { PRESETS, type PatternPreset } from "@/lib/presets";
 import { findKitPack } from "@/lib/kitPacks";
+import { type RootNote, type ScaleType, isNoteInScale, snapNoteToScale } from "@/lib/scales";
 
 let _checkpoint: (() => void) | null = null;
 export function _setCheckpoint(fn: () => void) { _checkpoint = fn; }
@@ -325,6 +326,11 @@ export interface EngineState {
   automationRecording: boolean;
   selectedAutomationLane: string | null;
 
+  // ── Scale / key constraint ─────────────────────────────────
+  scaleRoot: RootNote;
+  scaleType: ScaleType;
+  scaleSnap: boolean;
+
   setBpm: (bpm: number) => void;
   setSwing: (swing: number) => void;
   play: () => void;
@@ -450,6 +456,12 @@ export interface EngineState {
   upsertMacro: (macro: MacroControl) => void;
   removeMacro: (macroId: string) => void;
   setMacroValue: (macroId: string, value: number) => void;
+
+  // ── Scale / key constraint ─────────────────────────────────
+  setScaleRoot: (root: RootNote) => void;
+  setScaleType: (type: ScaleType) => void;
+  setScaleSnap: (snap: boolean) => void;
+  fitPatternToScale: () => void;
 }
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -623,6 +635,9 @@ interface SessionData {
   scenes?: Scene[];
   sampleLibrary?: Sample[];
   activeScenes?: string[];
+  scaleRoot?: RootNote;
+  scaleType?: ScaleType;
+  scaleSnap?: boolean;
 }
 
 function serializeSession(state: EngineState): SessionData {
@@ -667,6 +682,9 @@ function serializeSession(state: EngineState): SessionData {
     scenes: state.scenes,
     sampleLibrary: state.sampleLibrary,
     activeScenes: [...state.activeScenes],
+    scaleRoot: state.scaleRoot,
+    scaleType: state.scaleType,
+    scaleSnap: state.scaleSnap,
   };
 }
 
@@ -817,6 +835,10 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
 
   automationRecording: false,
   selectedAutomationLane: null,
+
+  scaleRoot: "C" as RootNote,
+  scaleType: "minor" as ScaleType,
+  scaleSnap: false,
 
   setBpm: (bpm) => set({ bpm: Math.max(30, Math.min(300, bpm)) }),
   setSwing: (swing) => set({ swing: Math.max(0, Math.min(1, swing)) }),
@@ -2043,6 +2065,9 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
         scenes: data.scenes ?? [],
         activeScenes: new Set(data.activeScenes ?? []),
         sampleLibrary: data.sampleLibrary ?? [],
+        scaleRoot: data.scaleRoot ?? "C",
+        scaleType: data.scaleType ?? "minor",
+        scaleSnap: data.scaleSnap ?? false,
       }));
       return true;
     } catch {
@@ -2558,6 +2583,33 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
             }
           : p
       ),
+    }));
+  },
+
+  // ── Scale / key constraint ────────────────────────────────────
+  setScaleRoot: (root) => set({ scaleRoot: root }),
+  setScaleType: (type) => set({ scaleType: type }),
+  setScaleSnap: (snap) => set({ scaleSnap: snap }),
+
+  fitPatternToScale: () => {
+    const { scaleRoot, scaleType, tracks } = get();
+    if (scaleType === "chromatic") return;
+    const changed = tracks.some((t) =>
+      t.sound.melodic && t.notes.some((n) => n && !isNoteInScale(n, scaleRoot, scaleType))
+    );
+    if (!changed) return;
+    pushHistory();
+    set((state) => ({
+      tracks: state.tracks.map((t) => {
+        if (!t.sound.melodic) return t;
+        const newNotes = t.notes.map((n) => {
+          if (!n) return n;
+          const parts = n.split(",").map((s) => s.trim()).filter(Boolean);
+          const snapped = parts.map((p) => snapNoteToScale(p, state.scaleRoot, state.scaleType));
+          return snapped.join(",");
+        });
+        return { ...t, notes: newNotes };
+      }),
     }));
   },
 }));

@@ -4,6 +4,7 @@ import { useEngineStore, PATTERN_LABELS } from "@/store/engine";
 import { useHistoryStore } from "@/store/history";
 import { useUiStore } from "@/store/ui";
 import { PRESETS } from "@/lib/presets";
+import { ROOT_NOTES, SCALE_TYPES, type RootNote, type ScaleType } from "@/lib/scales";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionManager } from "@/components/SessionManager";
 import { STEM_RENDER_MODE_OPTIONS, useExport, type StemRenderMode } from "@/lib/useExport";
@@ -47,6 +48,12 @@ export function Transport({ onInit, lastSaved }: { onInit: () => Promise<void>; 
   const { exportMidi, exporting: exportingMidi } = useMidiExport();
   const [exportLoops, setExportLoops] = useState(2);
   const { exportWAV, exportStems, exporting, exportMode } = useExport();
+  const scaleRoot = useEngineStore((s) => s.scaleRoot);
+  const scaleType = useEngineStore((s) => s.scaleType);
+  const scaleSnap = useEngineStore((s) => s.scaleSnap);
+  const setScaleRoot = useEngineStore((s) => s.setScaleRoot);
+  const setScaleType = useEngineStore((s) => s.setScaleType);
+  const setScaleSnap = useEngineStore((s) => s.setScaleSnap);
   const canUndo = useHistoryStore((s) => s.past.length > 0);
   const canRedo = useHistoryStore((s) => s.future.length > 0);
   const undo = useHistoryStore((s) => s.undo);
@@ -213,6 +220,40 @@ export function Transport({ onInit, lastSaved }: { onInit: () => Promise<void>; 
           <option value={32}>32</option>
           <option value={64}>64</option>
         </select>
+      </div>
+
+      {/* Scale / Key */}
+      <div className="flex items-center gap-1.5 rounded-md border border-border bg-background-2 px-2 py-1">
+        <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-muted">Key</span>
+        <select
+          value={scaleRoot}
+          onChange={(e) => setScaleRoot(e.target.value as RootNote)}
+          className="control-select rounded-md px-1 py-1 text-[12px] font-mono"
+        >
+          {ROOT_NOTES.map((note) => (
+            <option key={note} value={note}>{note}</option>
+          ))}
+        </select>
+        <select
+          value={scaleType}
+          onChange={(e) => setScaleType(e.target.value as ScaleType)}
+          className="control-select rounded-md px-1 py-1 text-[12px] font-mono"
+        >
+          {SCALE_TYPES.map((s) => (
+            <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
+        <button
+          onClick={() => setScaleSnap(!scaleSnap)}
+          className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider transition-colors ${
+            scaleSnap
+              ? "bg-accent text-white shadow-sm shadow-accent/30"
+              : "button-secondary"
+          }`}
+          title={scaleSnap ? "Scale snap ON — piano roll locked to scale notes" : "Scale snap OFF — all notes available"}
+        >
+          Snap
+        </button>
       </div>
 
       {/* Separator */}

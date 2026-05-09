@@ -102,6 +102,14 @@ export function useKeyboardShortcuts(
           break;
         }
 
+        // S: Toggle scale snap
+        case "KeyS": {
+          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) break;
+          e.preventDefault();
+          state.setScaleSnap(!state.scaleSnap);
+          break;
+        }
+
         // F: Toggle Fill Engine panel (focus sidebar fill tab via custom event)
         case "KeyF": {
           if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) break;

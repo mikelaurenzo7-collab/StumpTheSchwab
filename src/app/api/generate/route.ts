@@ -265,9 +265,19 @@ export async function POST(req: NextRequest) {
     ? `STYLE FINGERPRINT (recent user tendencies — bias subtly toward these unless contradicted by the description): ${styleFingerprint}\n\n`
     : "";
 
+  const scaleRaw =
+    typeof body === "object" && body !== null && "scale" in body &&
+    typeof (body as { scale: unknown }).scale === "string"
+      ? ((body as { scale: string }).scale).slice(0, 200)
+      : null;
+
+  const scaleBlock = scaleRaw
+    ? `SCALE CONSTRAINT: The user has set the key to ${scaleRaw}. ALL melodic notes (tom, perc, bass) MUST use only notes from this scale. This is a hard constraint — do not add notes outside the scale.\n\n`
+    : "";
+
   const userMessage = currentBeat
-    ? `${fingerprintBlock}CURRENT BEAT:\n\`\`\`json\n${JSON.stringify(currentBeat, null, 2)}\n\`\`\`\n\nTARGET FOCUS: ${TARGET_GUIDANCE[target]}\nINSTRUCTION: ${description}`
-    : `${fingerprintBlock}TARGET FOCUS: ${TARGET_GUIDANCE[target]}\nDESCRIPTION: ${description}`;
+    ? `${fingerprintBlock}${scaleBlock}CURRENT BEAT:\n\`\`\`json\n${JSON.stringify(currentBeat, null, 2)}\n\`\`\`\n\nTARGET FOCUS: ${TARGET_GUIDANCE[target]}\nINSTRUCTION: ${description}`
+    : `${fingerprintBlock}${scaleBlock}TARGET FOCUS: ${TARGET_GUIDANCE[target]}\nDESCRIPTION: ${description}`;
 
   const client = new Anthropic();
 

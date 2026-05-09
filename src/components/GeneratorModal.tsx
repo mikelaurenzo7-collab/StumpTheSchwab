@@ -9,6 +9,7 @@ import { useUiStore } from "@/store/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analyzeReference, type ReferenceDescriptor } from "@/lib/refAnalyzer";
 import { buildFingerprintContext, recordAcceptedBeat } from "@/lib/styleFingerprint";
+import { getScaleNotesForAI } from "@/lib/scales";
 
 // ── Voice-to-Beat helpers ─────────────────────────────────────────────────────
 
@@ -504,10 +505,15 @@ export function GeneratorModal() {
 
       try {
         const fingerprint = buildFingerprintContext();
+        const { scaleRoot, scaleType } = useEngineStore.getState();
+        const scaleContext = scaleType !== "chromatic"
+          ? getScaleNotesForAI(scaleRoot, scaleType)
+          : null;
         const body: Record<string, unknown> = {
           description: text,
           target: opts.target,
           ...(fingerprint ? { styleFingerprint: fingerprint } : {}),
+          ...(scaleContext ? { scale: scaleContext } : {}),
         };
         if (opts.refine) {
           const snapshot = snapshotCurrentBeat();
@@ -538,6 +544,17 @@ export function GeneratorModal() {
         }
 
         const beat = data.beat as GeneratedBeat;
+
+        if (scaleContext && useEngineStore.getState().scaleSnap) {
+          const { snapNoteToScale } = await import("@/lib/scales");
+          const { scaleRoot: root, scaleType: st } = useEngineStore.getState();
+          (["tom", "perc", "bass"] as const).forEach((key) => {
+            beat.melodicNotes[key] = beat.melodicNotes[key].map((n) =>
+              n ? snapNoteToScale(n, root, st) : n
+            );
+          });
+        }
+
         const version = (history[0]?.version ?? 0) + 1;
         const entry: HistoryEntry = {
           id: createId(),
