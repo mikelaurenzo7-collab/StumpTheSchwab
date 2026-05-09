@@ -1,0 +1,3 @@
+## 2025-05-23 - Redundant updates in store subscriptions
+**Learning:** Store subscriptions in `useAudioEngine.ts` trigger on every state change, including `currentStep` updates which occur at high frequency during playback. Without equality guards, this causes redundant Tone.js AudioParam updates and expensive loops on every step, even when the relevant data (tracks, effects, master settings) hasn't changed.
+**Action:** Always use tracking variables (local or via `useRef`) to perform reference equality checks inside `useEngineStore.subscribe` callbacks to ensure imperative side effects only run when the dependent data actually changes.
