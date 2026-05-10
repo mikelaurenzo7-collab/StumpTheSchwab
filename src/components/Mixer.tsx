@@ -1025,9 +1025,12 @@ export function Mixer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingTrackRef = useRef<number>(0);
 
+  // Create a stable array of meter getter functions. We only recreate this
+  // if the number of tracks actually changes (rare/never in this app),
+  // so ChannelStrips don't re-render just because a step was toggled.
   const trackMeterGetters = useMemo(
-    () => tracks.map((_, i) => () => getTrackMeter(i)),
-    [tracks, getTrackMeter]
+    () => Array.from({ length: tracks.length }, (_, i) => () => getTrackMeter(i)),
+    [tracks.length, getTrackMeter]
   );
 
   const handleVolume = useCallback(

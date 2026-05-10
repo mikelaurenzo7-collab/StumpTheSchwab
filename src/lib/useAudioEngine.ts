@@ -537,10 +537,10 @@ export function useAudioEngine() {
   // so we re-set them whenever BPM changes to keep modulation in time.
   useEffect(() => {
     let prevBpm = useEngineStore.getState().bpm;
+    let prevSwing = useEngineStore.getState().swing;
     const unsub = useEngineStore.subscribe((state) => {
-      Tone.getTransport().bpm.value = state.bpm;
-      Tone.getTransport().swing = state.swing;
       if (state.bpm !== prevBpm) {
+        Tone.getTransport().bpm.value = state.bpm;
         prevBpm = state.bpm;
         state.tracks.forEach((track, i) => {
           const lfo = panLfosRef.current[i];
@@ -549,13 +549,23 @@ export function useAudioEngine() {
           if (mod) mod.lfo.frequency.value = track.effects.modLfoRate;
         });
       }
+      if (state.swing !== prevSwing) {
+        Tone.getTransport().swing = state.swing;
+        prevSwing = state.swing;
+      }
     });
     return unsub;
   }, []);
 
-  // Sync mixer (volume, mute, solo, pan)
+  // Sync mixer (volume, mute, solo, pan). We guard against redundant updates
+  // by checking if the whole tracks array reference changed. This avoids
+  // re-calculating mixer gains on every sequencer 'currentStep' tick.
   useEffect(() => {
+    let prevTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === prevTracks) return;
+      prevTracks = state.tracks;
+
       const hasSolo = state.tracks.some((t) => t.solo);
       state.tracks.forEach((track, i) => {
         const gain = gainNodesRef.current[i];
@@ -600,23 +610,29 @@ export function useAudioEngine() {
     return unsub;
   }, []);
 
-  // Sync per-track effects (incl. auto-pan LFO state)
+  // Sync per-track effects (incl. auto-pan LFO state). Guarded per track to
+  // only re-apply FX settings if the specific effects object reference changed.
   useEffect(() => {
+    let prevEffects = useEngineStore.getState().tracks.map((t) => t.effects);
     const unsub = useEngineStore.subscribe((state) => {
       state.tracks.forEach((track, i) => {
+        if (track.effects === prevEffects[i]) return;
+        // Optimization: update tracking ref BEFORE imperative side effects
+        // but only if the change is processed.
         const fx = fxChainsRef.current[i];
         if (fx) applyTrackFX(fx, track.effects);
 
         const lfo = panLfosRef.current[i];
-        if (!lfo) return;
-        lfo.min = -track.effects.panLfoDepth;
-        lfo.max = track.effects.panLfoDepth;
-        lfo.frequency.value = track.effects.panLfoRate;
-        lfo.type = track.effects.panLfoShape;
-        if (track.effects.panLfoOn && lfo.state !== "started") {
-          lfo.start();
-        } else if (!track.effects.panLfoOn && lfo.state === "started") {
-          lfo.stop();
+        if (lfo) {
+          lfo.min = -track.effects.panLfoDepth;
+          lfo.max = track.effects.panLfoDepth;
+          lfo.frequency.value = track.effects.panLfoRate;
+          lfo.type = track.effects.panLfoShape;
+          if (track.effects.panLfoOn && lfo.state !== "started") {
+            lfo.start();
+          } else if (!track.effects.panLfoOn && lfo.state === "started") {
+            lfo.stop();
+          }
         }
 
         // Mod LFO routing/depth/state
@@ -627,6 +643,7 @@ export function useAudioEngine() {
           routeModLfo(modEntry, track.effects, fxChain, trackGain);
         }
       });
+      prevEffects = state.tracks.map((t) => t.effects);
     });
     return unsub;
   }, []);
@@ -754,9 +771,12 @@ export function useAudioEngine() {
     return unsub;
   }, []);
 
-  // Sync master bus
+  // Sync master bus. Guarded by state.master reference.
   useEffect(() => {
+    let prevMaster = useEngineStore.getState().master;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.master === prevMaster) return;
+      prevMaster = state.master;
       const chain = masterChainRef.current;
       if (!chain) return;
       applyMasterSettings(chain, state.master);
