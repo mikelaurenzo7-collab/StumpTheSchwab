@@ -1,0 +1,3 @@
+## 2026-05-10 - Redundant AudioParam Updates
+**Learning:** Store subscriptions that update Tone.js AudioParams (like gain or frequency) can be triggered hundreds of times per second (e.g., by `currentStep` updates). Since AudioParams and React components often share the same store, these updates cause significant Main Thread overhead even if the parameter value hasn't changed.
+**Action:** Always implement reference or value equality guards inside store subscriptions that perform imperative side effects. In the UI, use stable dependencies (like `array.length`) for getter function memoization to prevent mass re-renders of stable lists during high-frequency updates to list items.
