@@ -1027,7 +1027,8 @@ export function Mixer({
 
   const trackMeterGetters = useMemo(
     () => tracks.map((_, i) => () => getTrackMeter(i)),
-    [tracks, getTrackMeter]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tracks.length, getTrackMeter]
   );
 
   const handleVolume = useCallback(
