@@ -1009,8 +1009,12 @@ export function Mixer({
   const clearSample = useEngineStore((s) => s.clearSample);
   const setNoteLength = useEngineStore((s) => s.setNoteLength);
 
+  // Performance optimization: only re-evaluate when track identity/metadata changes,
+  // not when individual steps (the 'tracks' array contents) change.
+  const allTracksHash = tracks.map(t => `${t.id}-${t.customSampleName}-${t.sound.name}-${t.sound.color}`).join("|");
+
   // Compact track info for the sidechain source picker — built once per track
-  // change (not per render of every channel strip).
+  // metadata change (not per render of every channel strip or on every step).
   const allTracksInfo = useMemo<FXPanelTrackInfo[]>(
     () =>
       tracks.map((t) => ({
@@ -1018,16 +1022,20 @@ export function Mixer({
         name: t.customSampleName ?? t.sound.name,
         color: t.sound.color,
       })),
-    [tracks]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allTracksHash]
   );
 
   const [openFX, setOpenFX] = useState<Set<number>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingTrackRef = useRef<number>(0);
 
+  const numTracks = tracks.length;
+  // Meter callbacks are stable by index; they don't need to re-bind when steps change.
   const trackMeterGetters = useMemo(
     () => tracks.map((_, i) => () => getTrackMeter(i)),
-    [tracks, getTrackMeter]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [numTracks, getTrackMeter]
   );
 
   const handleVolume = useCallback(
