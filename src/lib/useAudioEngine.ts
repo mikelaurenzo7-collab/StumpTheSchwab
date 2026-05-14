@@ -277,13 +277,15 @@ function routeModLfo(
 // position (0..1). Returns null if there are no points.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
   if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
+  // Performance: Points are maintained in sorted order by the store's mutators
+  // (addAutomationPoint, updateAutomationPoint) and loadSession. This skips
+  // an O(N log N) sort on every sequencer step for every lane.
+  if (position <= points[0].position) return points[0].value;
+  const last = points[points.length - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
     if (position >= a.position && position <= b.position) {
       const t = (b.position - a.position < 1e-9)
         ? 0
@@ -537,11 +539,13 @@ export function useAudioEngine() {
   // so we re-set them whenever BPM changes to keep modulation in time.
   useEffect(() => {
     let prevBpm = useEngineStore.getState().bpm;
+    let prevSwing = useEngineStore.getState().swing;
     const unsub = useEngineStore.subscribe((state) => {
-      Tone.getTransport().bpm.value = state.bpm;
-      Tone.getTransport().swing = state.swing;
+      // Equality guards prevent hammering Tone.Transport during high-frequency
+      // currentStep changes.
       if (state.bpm !== prevBpm) {
         prevBpm = state.bpm;
+        Tone.getTransport().bpm.value = state.bpm;
         state.tracks.forEach((track, i) => {
           const lfo = panLfosRef.current[i];
           if (lfo) lfo.frequency.value = track.effects.panLfoRate;
@@ -549,13 +553,22 @@ export function useAudioEngine() {
           if (mod) mod.lfo.frequency.value = track.effects.modLfoRate;
         });
       }
+      if (state.swing !== prevSwing) {
+        prevSwing = state.swing;
+        Tone.getTransport().swing = state.swing;
+      }
     });
     return unsub;
   }, []);
 
   // Sync mixer (volume, mute, solo, pan)
   useEffect(() => {
+    let prevTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      // Skip expensive loop if mixer settings haven't changed (e.g. currentStep tick)
+      if (state.tracks === prevTracks) return;
+      prevTracks = state.tracks;
+
       const hasSolo = state.tracks.some((t) => t.solo);
       state.tracks.forEach((track, i) => {
         const gain = gainNodesRef.current[i];
@@ -602,7 +615,11 @@ export function useAudioEngine() {
 
   // Sync per-track effects (incl. auto-pan LFO state)
   useEffect(() => {
+    let prevTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === prevTracks) return;
+      prevTracks = state.tracks;
+
       state.tracks.forEach((track, i) => {
         const fx = fxChainsRef.current[i];
         if (fx) applyTrackFX(fx, track.effects);
@@ -756,7 +773,11 @@ export function useAudioEngine() {
 
   // Sync master bus
   useEffect(() => {
+    let prevMaster = useEngineStore.getState().master;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.master === prevMaster) return;
+      prevMaster = state.master;
+
       const chain = masterChainRef.current;
       if (!chain) return;
       applyMasterSettings(chain, state.master);
