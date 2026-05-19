@@ -1010,7 +1010,10 @@ export function Mixer({
   const setNoteLength = useEngineStore((s) => s.setNoteLength);
 
   // Compact track info for the sidechain source picker — built once per track
-  // change (not per render of every channel strip).
+  // change (not per render of every channel strip). We stabilize this by
+  // hashing the specific fields we care about so sequencer step changes
+  // (which update the tracks array but not this metadata) don't trigger re-renders.
+  const allTracksHash = tracks.map(t => `${t.id}:${t.customSampleName ?? t.sound.name}:${t.sound.color}`).join("|");
   const allTracksInfo = useMemo<FXPanelTrackInfo[]>(
     () =>
       tracks.map((t) => ({
@@ -1018,16 +1021,19 @@ export function Mixer({
         name: t.customSampleName ?? t.sound.name,
         color: t.sound.color,
       })),
-    [tracks]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allTracksHash]
   );
 
   const [openFX, setOpenFX] = useState<Set<number>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingTrackRef = useRef<number>(0);
 
+  // Stabilize meter getters so ChannelStrips don't re-render on every step toggle.
+  const trackCount = tracks.length;
   const trackMeterGetters = useMemo(
-    () => tracks.map((_, i) => () => getTrackMeter(i)),
-    [tracks, getTrackMeter]
+    () => Array.from({ length: trackCount }, (_, i) => () => getTrackMeter(i)),
+    [trackCount, getTrackMeter]
   );
 
   const handleVolume = useCallback(
