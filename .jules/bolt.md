@@ -1,0 +1,3 @@
+## 2025-05-19 - Stabilizing dependencies for high-frequency state updates
+**Learning:** In projects where a central state (like the `tracks` array in Zustand) is updated at a high frequency (e.g., every sequencer step), downstream components that only need a subset of that state (like track metadata in the `Mixer`) will re-render redundantly if they depend on the entire array reference. Even `useMemo` is defeated if the dependency array includes the high-frequency reference.
+**Action:** Use local tracking variables or derived "hashes" of the specific metadata fields needed, then use those hashes as the primary `useMemo` dependencies (with `eslint-disable` for `react-hooks/exhaustive-deps` if necessary) to shield expensive sub-components from redundant re-renders.
