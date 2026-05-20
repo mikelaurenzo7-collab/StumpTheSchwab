@@ -553,9 +553,15 @@ export function useAudioEngine() {
     return unsub;
   }, []);
 
-  // Sync mixer (volume, mute, solo, pan)
+  // Sync mixer (volume, mute, solo, pan). We guard against redundant updates
+  // when only high-frequency values like currentStep change, as the tracks
+  // array itself is stable unless a user interaction occurs.
   useEffect(() => {
+    let lastTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === lastTracks) return;
+      lastTracks = state.tracks;
+
       const hasSolo = state.tracks.some((t) => t.solo);
       state.tracks.forEach((track, i) => {
         const gain = gainNodesRef.current[i];
