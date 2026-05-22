@@ -1,0 +1,3 @@
+## 2026-05-22 - Redundant sorting in high-frequency audio path
+**Learning:** The `interpolateAutomation` function was performing a spread copy and sort (`[...points].sort()`) on every sequencer step for every active automation lane. Since the Zustand store already maintains these points in a sorted state, this O(N log N) operation and its associated memory allocations were completely redundant. In a high-frequency path like an audio engine's scheduler, these micro-bottlenecks aggregate into noticeable main-thread jitter.
+**Action:** Always check if collection invariants (sorting, uniqueness) are already guaranteed by the state management layer before performing defensive copies or re-sorting in performance-critical consumer loops.
