@@ -18,12 +18,68 @@ const velLabel = (v: number) =>
 const probLabel = (p: number) =>
   p >= 1 ? "100%" : p >= 0.75 ? "75%" : p >= 0.5 ? "50%" : "25%";
 
+// ── Playback Status Readout ───────────────────────────────────
+/**
+ * Isolated component for the "▸ 1/16" status text.
+ * Prevents re-rendering the whole sequencer header on every step change.
+ */
+const PlaybackStatus = memo(function PlaybackStatus({ totalSteps }: { totalSteps: number }) {
+  const currentStep = useEngineStore((s) => s.currentStep);
+  return (
+    <span className="font-mono">
+      <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
+    </span>
+  );
+});
+
+// ── Playhead Controller ───────────────────────────────────────
+/**
+ * Headless component that syncs the store's currentStep to a DOM attribute
+ * on the grid container. This allows playhead highlighting via CSS without
+ * triggering React re-renders for the hundreds of cells in the grid.
+ */
+function PlayheadController({ gridRef }: { gridRef: React.RefObject<HTMLDivElement | null> }) {
+  useEffect(() => {
+    // Direct subscription to avoid React re-render of the parent
+    const unsub = useEngineStore.subscribe(
+      (s) => s.currentStep,
+      (currentStep) => {
+        if (gridRef.current) {
+          gridRef.current.setAttribute("data-current-step", currentStep.toString());
+        }
+      }
+    );
+    return unsub;
+  }, [gridRef]);
+  return null;
+}
+
+// ── Step Number Label ─────────────────────────────────────────
+const StepNumber = memo(function StepNumber({
+  index,
+  beatStart
+}: {
+  index: number;
+  beatStart: boolean;
+}) {
+  return (
+    <div
+      data-step-index={index}
+      className={`w-8 text-center text-[9px] font-mono text-muted/60 ${
+        beatStart ? "ml-1" : ""
+      }`}
+    >
+      {index + 1}
+    </div>
+  );
+});
+
 // ── Single Step Cell ───────────────────────────────────────────
 const StepCell = memo(function StepCell({
+  index,
   velocity,
   probability,
   nudge,
-  isCurrent,
   color,
   onPaint,
   onErase,
@@ -32,10 +88,10 @@ const StepCell = memo(function StepCell({
   onCtrlClick,
   beatStart,
 }: {
+  index: number;
   velocity: number;
   probability: number;
   nudge: number;
-  isCurrent: boolean;
   color: string;
   onPaint: () => void;
   onErase: () => void;
@@ -56,7 +112,7 @@ const StepCell = memo(function StepCell({
   const hasNudge = active && nudge !== 0;
   let activeStateClass = "border-border bg-surface-2 hover:border-accent/35 hover:bg-surface-3";
   if (active) {
-    activeStateClass = "border-border-strong bg-surface-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_26px_rgba(0,0,0,0.26)]";
+    activeStateClass = "border-border-strong bg-surface-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_26px_rgba(0,0,0,0.26)] step-cell-active";
   }
 
   useEffect(() => {
@@ -65,6 +121,7 @@ const StepCell = memo(function StepCell({
 
   return (
     <button
+      data-step-index={index}
       onMouseDown={(e) => {
         if (e.button !== 0) return;
         if (e.detail > 1) {
@@ -118,18 +175,16 @@ const StepCell = memo(function StepCell({
         relative h-8 w-8 rounded-md border overflow-hidden select-none transition-all duration-75
         ${beatStart ? "ml-1" : ""}
         ${activeStateClass}
-        ${isCurrent && !active ? "ring-2 ring-accent/70 border-accent/40 bg-accent/10" : ""}
-        ${isCurrent && active ? "ring-2 ring-white/70 scale-[1.02]" : ""}
         ${hasProb ? "ring-1 ring-cyan/40" : ""}
       `}
     >
       {active && (
         <div
-          className="absolute inset-x-1 bottom-1 rounded-md transition-all duration-75"
+          className="velocity-bar absolute inset-x-1 bottom-1 rounded-md transition-all duration-75"
           style={{
             background: `linear-gradient(180deg, ${color}, ${color}cc)`,
             height: `${Math.max(velocity * 100, 18)}%`,
-            opacity: isCurrent ? 1 : 0.8,
+            opacity: 0.8,
             boxShadow: `0 0 18px ${color}55`,
           }}
         />
@@ -167,7 +222,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr,
   melodic,
   pianoRollOpen,
-  currentStep,
   canPaste,
   euclideanOpen,
   onPaintStep,
@@ -190,7 +244,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr: number[];
   melodic: boolean;
   pianoRollOpen: boolean;
-  currentStep: number;
   canPaste: boolean;
   euclideanOpen: boolean;
   onPaintStep: (trackId: number, step: number) => void;
@@ -238,10 +291,10 @@ const TrackRow = memo(function TrackRow({
         {steps.map((velocity, stepIdx) => (
           <StepCell
             key={stepIdx}
+            index={stepIdx}
             velocity={velocity}
             probability={probabilities[stepIdx] ?? 1.0}
             nudge={nudgeArr[stepIdx] ?? 0}
-            isCurrent={currentStep === stepIdx}
             color={color}
             beatStart={stepIdx > 0 && stepIdx % 4 === 0}
             onPaint={() => onPaintStep(trackId, stepIdx)}
@@ -314,10 +367,10 @@ const TrackRow = memo(function TrackRow({
 // ── Step Sequencer Grid ────────────────────────────────────────
 export function StepSequencer() {
   const tracks = useEngineStore((s) => s.tracks);
-  const currentStep = useEngineStore((s) => s.currentStep);
   const toggleStep = useEngineStore((s) => s.toggleStep);
   const setStepProbability = useEngineStore((s) => s.setStepProbability);
   const dragSeenRef = useRef<Set<string>>(new Set());
+  const gridRef = useRef<HTMLDivElement>(null);
 
   // Clear paint mode whenever the mouse is released anywhere on the page.
   useEffect(() => {
@@ -435,6 +488,7 @@ export function StepSequencer() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <PlayheadController gridRef={gridRef} />
       {detailStep && (
         <StepDetailPopover
           trackId={detailStep.trackId}
@@ -458,14 +512,15 @@ export function StepSequencer() {
           <span><kbd className="kbd">ctrl-click</kbd> chance</span>
           <span><kbd className="kbd">E</kbd> Euclid</span>
           <span className="opacity-40">·</span>
-          <span className="font-mono">
-            <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
-          </span>
+          <PlaybackStatus totalSteps={totalSteps} />
         </div>
       </div>
 
       <div className="min-h-0 flex-1 px-3 pb-3 pt-2">
-        <div className="h-full overflow-auto rounded-lg border border-border bg-surface-2">
+        <div
+          ref={gridRef}
+          className="h-full overflow-auto rounded-lg border border-border bg-surface-2"
+        >
           <div className="min-w-max p-2">
             <div className="sticky top-0 z-30 mb-1.5 rounded-md border border-border bg-surface-2 px-2 py-1 backdrop-blur-sm">
               <div className="flex items-center gap-2">
@@ -474,14 +529,7 @@ export function StepSequencer() {
                 </div>
                 <div className="mx-2 flex items-center gap-0.5">
                   {tracks[0]?.steps.map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-8 text-center text-[9px] font-mono ${
-                        currentStep === i ? "font-bold text-accent" : "text-muted/60"
-                      } ${i > 0 && i % 4 === 0 ? "ml-1" : ""}`}
-                    >
-                      {i + 1}
-                    </div>
+                    <StepNumber key={i} index={i} beatStart={i > 0 && i % 4 === 0} />
                   ))}
                 </div>
                 <div className="ml-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
@@ -502,7 +550,6 @@ export function StepSequencer() {
                   nudgeArr={track.nudge}
                   melodic={track.sound.melodic}
                   pianoRollOpen={pianoRollTrack === track.id}
-                  currentStep={currentStep}
                   canPaste={canPaste}
                   euclideanOpen={euclideanTrack === track.id}
                   onPaintStep={handlePaintStep}

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { subscribeWithSelector } from "zustand/middleware";
 import { DEFAULT_KIT, type TrackSound } from "@/lib/sounds";
 import { PRESETS, type PatternPreset } from "@/lib/presets";
 import { findKitPack } from "@/lib/kitPacks";
@@ -778,7 +779,7 @@ function applyPatternToTracks(
 }
 
 // ── Store ──────────────────────────────────────────────────────
-export const useEngineStore = create<EngineState>()((set, get) => ({
+export const useEngineStore = create<EngineState>()(subscribeWithSelector((set, get) => ({
   bpm: STARTER_PRESET?.bpm ?? 120,
   swing: STARTER_PRESET?.swing ?? 0,
   playbackState: "stopped",
@@ -2560,4 +2561,4 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
       ),
     }));
   },
-}));
+})));
