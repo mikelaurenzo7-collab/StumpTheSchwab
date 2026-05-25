@@ -1,0 +1,3 @@
+## 2025-05-15 - Redundant Audio Engine Synchronization
+**Learning:** In this architecture, `useAudioEngine` subscribes to the global store to sync Tone.js nodes. Because the `currentStep` updates every 1/16th note, the entire subscriber block was re-executing hundreds of `AudioParam` assignments and LFO re-configurations every step, even when mixer/FX settings were stable. This created significant CPU overhead on the main thread and potential audio glitches.
+**Action:** Always implement manual reference-equality guards (e.g., `state.tracks === lastTracks`) inside `useEngineStore.subscribe` listeners to skip expensive Web Audio API operations during high-frequency playback updates.
