@@ -277,13 +277,14 @@ function routeModLfo(
 // position (0..1). Returns null if there are no points.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
   if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
+  // Store invariants guarantee points are sorted by position.
+  const first = points[0];
+  if (position <= first.position) return first.value;
+  const last = points[points.length - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
     if (position >= a.position && position <= b.position) {
       const t = (b.position - a.position < 1e-9)
         ? 0
@@ -537,10 +538,14 @@ export function useAudioEngine() {
   // so we re-set them whenever BPM changes to keep modulation in time.
   useEffect(() => {
     let prevBpm = useEngineStore.getState().bpm;
+    let prevSwing = useEngineStore.getState().swing;
     const unsub = useEngineStore.subscribe((state) => {
-      Tone.getTransport().bpm.value = state.bpm;
-      Tone.getTransport().swing = state.swing;
+      // Guard: only update transport if values actually changed.
+      // currentStep updates every 16th note, so this skips ~99% of calls during playback.
+      if (state.bpm === prevBpm && state.swing === prevSwing) return;
+
       if (state.bpm !== prevBpm) {
+        Tone.getTransport().bpm.value = state.bpm;
         prevBpm = state.bpm;
         state.tracks.forEach((track, i) => {
           const lfo = panLfosRef.current[i];
@@ -549,22 +554,44 @@ export function useAudioEngine() {
           if (mod) mod.lfo.frequency.value = track.effects.modLfoRate;
         });
       }
+
+      if (state.swing !== prevSwing) {
+        Tone.getTransport().swing = state.swing;
+        prevSwing = state.swing;
+      }
     });
     return unsub;
   }, []);
 
   // Sync mixer (volume, mute, solo, pan)
   useEffect(() => {
+    let lastTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      // Guard: only update AudioParams if the tracks array reference changed.
+      if (state.tracks === lastTracks) return;
+
       const hasSolo = state.tracks.some((t) => t.solo);
+      const prevHasSolo = lastTracks.some((t) => t.solo);
+
       state.tracks.forEach((track, i) => {
         const gain = gainNodesRef.current[i];
         const panner = panNodesRef.current[i];
         if (!gain) return;
+
+        const prevTrack = lastTracks[i];
         const audible = hasSolo ? track.solo && !track.muted : !track.muted;
-        gain.gain.value = audible ? track.volume : 0;
-        if (panner) panner.pan.value = track.pan;
+        const prevAudible = prevHasSolo ? prevTrack?.solo && !prevTrack?.muted : !prevTrack?.muted;
+
+        // Only assign to AudioParams if the calculated value changed.
+        // Web Audio assignments can be expensive if done hundreds of times per second.
+        if (audible !== prevAudible || track.volume !== prevTrack?.volume) {
+          gain.gain.value = audible ? track.volume : 0;
+        }
+        if (panner && track.pan !== prevTrack?.pan) {
+          panner.pan.value = track.pan;
+        }
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
@@ -602,21 +629,30 @@ export function useAudioEngine() {
 
   // Sync per-track effects (incl. auto-pan LFO state)
   useEffect(() => {
+    let lastTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      // Guard: only iterate tracks if the array reference changed.
+      if (state.tracks === lastTracks) return;
+
       state.tracks.forEach((track, i) => {
+        const prevTrack = lastTracks[i];
+        // Fine-grained guard: only update Tone.js nodes if this track's effects changed.
+        if (track.effects === prevTrack?.effects) return;
+
         const fx = fxChainsRef.current[i];
         if (fx) applyTrackFX(fx, track.effects);
 
         const lfo = panLfosRef.current[i];
-        if (!lfo) return;
-        lfo.min = -track.effects.panLfoDepth;
-        lfo.max = track.effects.panLfoDepth;
-        lfo.frequency.value = track.effects.panLfoRate;
-        lfo.type = track.effects.panLfoShape;
-        if (track.effects.panLfoOn && lfo.state !== "started") {
-          lfo.start();
-        } else if (!track.effects.panLfoOn && lfo.state === "started") {
-          lfo.stop();
+        if (lfo) {
+          lfo.min = -track.effects.panLfoDepth;
+          lfo.max = track.effects.panLfoDepth;
+          lfo.frequency.value = track.effects.panLfoRate;
+          lfo.type = track.effects.panLfoShape;
+          if (track.effects.panLfoOn && lfo.state !== "started") {
+            lfo.start();
+          } else if (!track.effects.panLfoOn && lfo.state === "started") {
+            lfo.stop();
+          }
         }
 
         // Mod LFO routing/depth/state
@@ -627,23 +663,21 @@ export function useAudioEngine() {
           routeModLfo(modEntry, track.effects, fxChain, trackGain);
         }
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
 
   // Hot-swap synths when a custom sample is loaded/cleared, or reverse/pitch changes
   useEffect(() => {
-    const prevUrls: (string | null)[] = useEngineStore
-      .getState()
-      .tracks.map((t) => t.customSampleUrl);
-    const prevReverse: boolean[] = useEngineStore
-      .getState()
-      .tracks.map((t) => t.sampleReverse);
-    const prevPitch: number[] = useEngineStore
-      .getState()
-      .tracks.map((t) => t.samplePitchShift);
+    let lastTracks = useEngineStore.getState().tracks;
+    const prevUrls: (string | null)[] = lastTracks.map((t) => t.customSampleUrl);
+    const prevReverse: boolean[] = lastTracks.map((t) => t.sampleReverse);
+    const prevPitch: number[] = lastTracks.map((t) => t.samplePitchShift);
 
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === lastTracks) return;
+
       state.tracks.forEach((track, i) => {
         const prevUrl = prevUrls[i] ?? null;
         const currUrl = track.customSampleUrl;
@@ -702,6 +736,7 @@ export function useAudioEngine() {
           oldSynth?.dispose();
         }
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
@@ -709,11 +744,12 @@ export function useAudioEngine() {
   // Hot-swap / live-update synth params when track.sound changes
   // (Sound Editor: tweaking ADSR, oscillator type, filter env, or full voice swap.)
   useEffect(() => {
-    const prevSounds: TrackSound[] = useEngineStore
-      .getState()
-      .tracks.map((t) => t.sound);
+    let lastTracks = useEngineStore.getState().tracks;
+    const prevSounds: TrackSound[] = lastTracks.map((t) => t.sound);
 
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === lastTracks) return;
+
       state.tracks.forEach((track, i) => {
         const prev = prevSounds[i];
         const curr = track.sound;
@@ -750,16 +786,23 @@ export function useAudioEngine() {
           }
         }
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
 
   // Sync master bus
   useEffect(() => {
+    let lastMaster = useEngineStore.getState().master;
     const unsub = useEngineStore.subscribe((state) => {
+      // Guard: skip if master settings haven't changed (e.g. currentStep change)
+      if (state.master === lastMaster) return;
+
       const chain = masterChainRef.current;
-      if (!chain) return;
-      applyMasterSettings(chain, state.master);
+      if (chain) {
+        applyMasterSettings(chain, state.master);
+      }
+      lastMaster = state.master;
     });
     return unsub;
   }, []);
