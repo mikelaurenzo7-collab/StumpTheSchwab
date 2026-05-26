@@ -1,0 +1,3 @@
+## 2025-05-16 - Optimization of Audio Engine Subscriptions and Automation
+**Learning:** High-frequency state updates (like `currentStep` in a sequencer) can cause massive CPU churn if they trigger redundant Web Audio API calls. `Tone.js` AudioParam assignments are not "free" and should be guarded by value-equality checks. Additionally, $O(N \log N)$ operations like sorting automation points should be avoided in the audio path if the store can maintain a sorted invariant.
+**Action:** Use manual equality guards for store subscriptions and ensure `AudioParam` updates are idempotent. Leverage store-maintained invariants to keep audio path operations $O(N)$ or better.
