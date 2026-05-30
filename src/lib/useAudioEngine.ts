@@ -537,17 +537,23 @@ export function useAudioEngine() {
   // so we re-set them whenever BPM changes to keep modulation in time.
   useEffect(() => {
     let prevBpm = useEngineStore.getState().bpm;
+    let prevSwing = useEngineStore.getState().swing;
     const unsub = useEngineStore.subscribe((state) => {
-      Tone.getTransport().bpm.value = state.bpm;
-      Tone.getTransport().swing = state.swing;
-      if (state.bpm !== prevBpm) {
-        prevBpm = state.bpm;
-        state.tracks.forEach((track, i) => {
-          const lfo = panLfosRef.current[i];
-          if (lfo) lfo.frequency.value = track.effects.panLfoRate;
-          const mod = modLfosRef.current[i];
-          if (mod) mod.lfo.frequency.value = track.effects.modLfoRate;
-        });
+      if (state.bpm !== prevBpm || state.swing !== prevSwing) {
+        if (state.bpm !== prevBpm) {
+          Tone.getTransport().bpm.value = state.bpm;
+          prevBpm = state.bpm;
+          state.tracks.forEach((track, i) => {
+            const lfo = panLfosRef.current[i];
+            if (lfo) lfo.frequency.value = track.effects.panLfoRate;
+            const mod = modLfosRef.current[i];
+            if (mod) mod.lfo.frequency.value = track.effects.modLfoRate;
+          });
+        }
+        if (state.swing !== prevSwing) {
+          Tone.getTransport().swing = state.swing;
+          prevSwing = state.swing;
+        }
       }
     });
     return unsub;
@@ -555,9 +561,22 @@ export function useAudioEngine() {
 
   // Sync mixer (volume, mute, solo, pan)
   useEffect(() => {
+    let lastTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === lastTracks) return;
       const hasSolo = state.tracks.some((t) => t.solo);
+      const prevHasSolo = lastTracks.some((t) => t.solo);
+
       state.tracks.forEach((track, i) => {
+        const prevTrack = lastTracks[i];
+        if (
+          track.volume === prevTrack?.volume &&
+          track.pan === prevTrack?.pan &&
+          track.muted === prevTrack?.muted &&
+          track.solo === prevTrack?.solo &&
+          hasSolo === prevHasSolo
+        ) return;
+
         const gain = gainNodesRef.current[i];
         const panner = panNodesRef.current[i];
         if (!gain) return;
@@ -565,6 +584,7 @@ export function useAudioEngine() {
         gain.gain.value = audible ? track.volume : 0;
         if (panner) panner.pan.value = track.pan;
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
@@ -602,21 +622,27 @@ export function useAudioEngine() {
 
   // Sync per-track effects (incl. auto-pan LFO state)
   useEffect(() => {
+    let lastTracks = useEngineStore.getState().tracks;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.tracks === lastTracks) return;
       state.tracks.forEach((track, i) => {
+        const prevTrack = lastTracks[i];
+        if (track.effects === prevTrack?.effects) return;
+
         const fx = fxChainsRef.current[i];
         if (fx) applyTrackFX(fx, track.effects);
 
         const lfo = panLfosRef.current[i];
-        if (!lfo) return;
-        lfo.min = -track.effects.panLfoDepth;
-        lfo.max = track.effects.panLfoDepth;
-        lfo.frequency.value = track.effects.panLfoRate;
-        lfo.type = track.effects.panLfoShape;
-        if (track.effects.panLfoOn && lfo.state !== "started") {
-          lfo.start();
-        } else if (!track.effects.panLfoOn && lfo.state === "started") {
-          lfo.stop();
+        if (lfo) {
+          lfo.min = -track.effects.panLfoDepth;
+          lfo.max = track.effects.panLfoDepth;
+          lfo.frequency.value = track.effects.panLfoRate;
+          lfo.type = track.effects.panLfoShape;
+          if (track.effects.panLfoOn && lfo.state !== "started") {
+            lfo.start();
+          } else if (!track.effects.panLfoOn && lfo.state === "started") {
+            lfo.stop();
+          }
         }
 
         // Mod LFO routing/depth/state
@@ -627,6 +653,7 @@ export function useAudioEngine() {
           routeModLfo(modEntry, track.effects, fxChain, trackGain);
         }
       });
+      lastTracks = state.tracks;
     });
     return unsub;
   }, []);
@@ -756,10 +783,13 @@ export function useAudioEngine() {
 
   // Sync master bus
   useEffect(() => {
+    let lastMaster = useEngineStore.getState().master;
     const unsub = useEngineStore.subscribe((state) => {
+      if (state.master === lastMaster) return;
       const chain = masterChainRef.current;
       if (!chain) return;
       applyMasterSettings(chain, state.master);
+      lastMaster = state.master;
     });
     return unsub;
   }, []);

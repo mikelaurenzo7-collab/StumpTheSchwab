@@ -1,0 +1,3 @@
+## 2025-05-15 - Audio Engine Subscription Bottleneck
+**Learning:** The audio engine synchronization in `useAudioEngine.ts` was a major performance bottleneck. Because it subscribed to the global store without guards, every `currentStep` change (which happens every 1/16th note during playback) triggered hundreds of redundant Tone.js AudioParam assignments and signal chain re-evaluations, even if no parameters had changed.
+**Action:** Always implement manual reference-equality (`state.tracks === lastTracks`) and value-equality guards within store subscriptions in `useAudioEngine.ts`. This isolates expensive Web Audio API updates from high-frequency playback state changes.
