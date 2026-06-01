@@ -275,23 +275,42 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+/**
+ * Linear interpolation between automation points at a normalized position (0..1).
+ * Optimized: assumes points are already sorted by position (enforced in the store).
+ * Implementation: O(log N) binary search for segment lookup, no redundant sorting.
+ */
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
-  if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
-      const t = (b.position - a.position < 1e-9)
-        ? 0
-        : (position - a.position) / (b.position - a.position);
-      return a.value + t * (b.value - a.value);
+  const len = points.length;
+  if (len === 0) return null;
+  if (len === 1) return points[0].value;
+
+  if (position <= points[0].position) return points[0].value;
+  if (position >= points[len - 1].position) return points[len - 1].value;
+
+  // Binary search for the index of the point just before 'position'
+  let low = 0;
+  let high = len - 2;
+  let idx = 0;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (points[mid].position <= position) {
+      idx = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
     }
   }
-  return null;
+
+  const a = points[idx];
+  const b = points[idx + 1];
+
+  const t = (b.position - a.position < 1e-9)
+    ? 0
+    : (position - a.position) / (b.position - a.position);
+
+  return a.value + t * (b.value - a.value);
 }
 
 // Schedule a sample-accurate automation value onto the appropriate AudioParam.
