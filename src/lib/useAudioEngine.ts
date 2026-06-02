@@ -275,20 +275,38 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+/**
+ * Linear interpolation between automation points at a normalized position (0..1).
+ * Optimized for performance in the audio loop: assumes points are already sorted
+ * (enforced by the store) and uses O(log N) binary search for segment lookup.
+ */
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
+  const len = points.length;
+  if (len === 0) return null;
+
+  // Clamp to boundaries
+  if (position <= points[0].position) return points[0].value;
+  const last = points[len - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
+
+  // O(log N) Binary search for the segment [a, b] containing position
+  let low = 0;
+  let high = len - 2;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const a = points[mid];
+    const b = points[mid + 1];
+
     if (position >= a.position && position <= b.position) {
       const t = (b.position - a.position < 1e-9)
         ? 0
         : (position - a.position) / (b.position - a.position);
       return a.value + t * (b.value - a.value);
+    } else if (position < a.position) {
+      high = mid - 1;
+    } else {
+      low = mid + 1;
     }
   }
   return null;
