@@ -2027,7 +2027,13 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               nudge: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(0).map((_, stepIdx) => p.nudge?.[trackIdx]?.[stepIdx] ?? 0)
               ),
-              automation: p.automation ?? [],
+              automation: (p.automation ?? []).map((lane) => ({
+                ...lane,
+                // The audio engine relies on binary search for O(log N) interpolation,
+                // which requires points to be sorted by position. We enforce that
+                // here during load to ensure integrity even if saved data is malformed.
+                points: [...lane.points].sort((a, b) => a.position - b.position),
+              })),
               macros: [],
             }))
           : state.patterns,
