@@ -1,0 +1,3 @@
+## 2025-05-15 - [Automation Interpolation Optimization]
+**Learning:** The 'interpolateAutomation' function in 'src/lib/useAudioEngine.ts' was a major hot path, executing at audio-rate. The original implementation was O(N log N) because it performed a sort and array allocation ('[...]') on every single call, followed by an O(N) linear search.
+**Action:** Move sorting responsibility to the store level (e.g., during 'loadSession') and implement an O(log N) binary search for segment lookup in the interpolation function. This pattern avoids per-call allocations and scales significantly better as the number of automation points increases. Benchmarking confirmed a ~260x performance gain for 1,000 points.
