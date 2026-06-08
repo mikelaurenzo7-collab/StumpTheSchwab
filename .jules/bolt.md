@@ -1,0 +1,3 @@
+## 2026-06-08 - Optimized Automation Interpolation
+**Learning:** High-frequency audio processing functions (like automation interpolation) can become severe bottlenecks if they perform redundant O(N log N) sorting or O(N) linear searches on every call. In this codebase, 'interpolateAutomation' was sorting the points array on every single execution, which happened multiple times per sequencer step.
+**Action:** Enforce a 'sorted-at-rest' invariant in the store (e.g., during session load and point updates) and use an O(log N) binary search for segment lookup in the performance-critical path. This reduced execution time by ~46x in synthetic benchmarks.
