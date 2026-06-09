@@ -12,6 +12,38 @@ type PaintMode = "paint" | "erase" | null;
 const paintState: { mode: PaintMode } = { mode: null };
 const SINGLE_CLICK_COMMIT_DELAY_MS = 350;
 
+// ── Granular Step Components ───────────────────────────────────
+/**
+ * Renders the playback progress (e.g. "▸ 1/16") with an internal subscription
+ * to avoid re-rendering the entire StepSequencer on every step.
+ */
+function PlayheadStatus() {
+  const currentStep = useEngineStore((s) => s.currentStep);
+  const totalSteps = useEngineStore((s) => s.totalSteps);
+  return (
+    <span className="font-mono">
+      <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
+    </span>
+  );
+}
+
+/**
+ * Renders a single step number in the header with an internal subscription
+ * to its highlight state.
+ */
+function StepMarker({ index }: { index: number }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === index);
+  return (
+    <div
+      className={`w-8 text-center text-[9px] font-mono ${
+        isCurrent ? "font-bold text-accent" : "text-muted/60"
+      } ${index > 0 && index % 4 === 0 ? "ml-1" : ""}`}
+    >
+      {index + 1}
+    </div>
+  );
+}
+
 const velLabel = (v: number) =>
   v >= 1 ? "Full" : v >= 0.75 ? "High" : v >= 0.5 ? "Med" : "Soft";
 
@@ -23,7 +55,7 @@ const StepCell = memo(function StepCell({
   velocity,
   probability,
   nudge,
-  isCurrent,
+  stepIdx,
   color,
   onPaint,
   onErase,
@@ -35,7 +67,7 @@ const StepCell = memo(function StepCell({
   velocity: number;
   probability: number;
   nudge: number;
-  isCurrent: boolean;
+  stepIdx: number;
   color: string;
   onPaint: () => void;
   onErase: () => void;
@@ -44,6 +76,7 @@ const StepCell = memo(function StepCell({
   onCtrlClick: () => void;
   beatStart: boolean;
 }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === stepIdx);
   const singleClickEraseTimer = useRef<number | null>(null);
   const clearSingleClickEraseTimer = useCallback(() => {
     if (singleClickEraseTimer.current !== null) {
@@ -167,7 +200,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr,
   melodic,
   pianoRollOpen,
-  currentStep,
   canPaste,
   euclideanOpen,
   onPaintStep,
@@ -190,7 +222,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr: number[];
   melodic: boolean;
   pianoRollOpen: boolean;
-  currentStep: number;
   canPaste: boolean;
   euclideanOpen: boolean;
   onPaintStep: (trackId: number, step: number) => void;
@@ -241,7 +272,7 @@ const TrackRow = memo(function TrackRow({
             velocity={velocity}
             probability={probabilities[stepIdx] ?? 1.0}
             nudge={nudgeArr[stepIdx] ?? 0}
-            isCurrent={currentStep === stepIdx}
+            stepIdx={stepIdx}
             color={color}
             beatStart={stepIdx > 0 && stepIdx % 4 === 0}
             onPaint={() => onPaintStep(trackId, stepIdx)}
@@ -314,7 +345,6 @@ const TrackRow = memo(function TrackRow({
 // ── Step Sequencer Grid ────────────────────────────────────────
 export function StepSequencer() {
   const tracks = useEngineStore((s) => s.tracks);
-  const currentStep = useEngineStore((s) => s.currentStep);
   const toggleStep = useEngineStore((s) => s.toggleStep);
   const setStepProbability = useEngineStore((s) => s.setStepProbability);
   const dragSeenRef = useRef<Set<string>>(new Set());
@@ -458,9 +488,7 @@ export function StepSequencer() {
           <span><kbd className="kbd">ctrl-click</kbd> chance</span>
           <span><kbd className="kbd">E</kbd> Euclid</span>
           <span className="opacity-40">·</span>
-          <span className="font-mono">
-            <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
-          </span>
+          <PlayheadStatus />
         </div>
       </div>
 
@@ -474,14 +502,7 @@ export function StepSequencer() {
                 </div>
                 <div className="mx-2 flex items-center gap-0.5">
                   {tracks[0]?.steps.map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-8 text-center text-[9px] font-mono ${
-                        currentStep === i ? "font-bold text-accent" : "text-muted/60"
-                      } ${i > 0 && i % 4 === 0 ? "ml-1" : ""}`}
-                    >
-                      {i + 1}
-                    </div>
+                    <StepMarker key={i} index={i} />
                   ))}
                 </div>
                 <div className="ml-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
@@ -502,7 +523,6 @@ export function StepSequencer() {
                   nudgeArr={track.nudge}
                   melodic={track.sound.melodic}
                   pianoRollOpen={pianoRollTrack === track.id}
-                  currentStep={currentStep}
                   canPaste={canPaste}
                   euclideanOpen={euclideanTrack === track.id}
                   onPaintStep={handlePaintStep}
