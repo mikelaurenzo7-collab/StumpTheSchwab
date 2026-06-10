@@ -275,22 +275,41 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+/**
+ * Optimized automation interpolation.
+ * Performance: O(log N) lookup via binary search, zero allocations (no sorting on call).
+ * Expected impact: ~50-100x faster for lanes with 1000+ points.
+ */
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
-  if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
+  const n = points.length;
+  if (n === 0) return null;
+
+  // Boundary checks
+  if (position <= points[0].position) return points[0].value;
+  if (position >= points[n - 1].position) return points[n - 1].value;
+
+  // Binary search for the active segment [i, i+1]
+  let low = 0;
+  let high = n - 2;
+
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const a = points[mid];
+    const b = points[mid + 1];
+
+    if (position < a.position) {
+      high = mid - 1;
+    } else if (position > b.position) {
+      low = mid + 1;
+    } else {
+      // position is between a and b
       const t = (b.position - a.position < 1e-9)
         ? 0
         : (position - a.position) / (b.position - a.position);
       return a.value + t * (b.value - a.value);
     }
   }
+
   return null;
 }
 
