@@ -1,0 +1,3 @@
+## 2025-05-15 - Optimization of Automation Interpolation
+**Learning:** High-frequency functions in the audio engine (like automation interpolation) must avoid memory allocations (like `[...points]`) and expensive operations (like `sort()`) on every call. Moving sorting to the store level (e.g., in `loadSession`) and using binary search ($O(\log N)$) for segment lookup is a mandatory pattern for audio-rate path code.
+**Action:** Always maintain sorted data at the store level for high-frequency lookups. Use binary search ($O(\log N)$) instead of linear search ($O(N)$) for sorted data sets on hot paths.
