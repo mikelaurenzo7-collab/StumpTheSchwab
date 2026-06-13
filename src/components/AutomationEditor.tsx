@@ -2,8 +2,11 @@
 
 import { useEngineStore, type AutomationLane, type AutomationTarget } from "@/store/engine";
 import { useState, useRef, useCallback, useEffect } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 export function AutomationEditor() {
+  // Use granular selectors and useShallow to prevent unnecessary re-renders
+  // on every engine store update (e.g. currentStep changes during playback).
   const {
     patterns,
     currentPattern,
@@ -12,7 +15,17 @@ export function AutomationEditor() {
     removeAutomationLane,
     toggleAutomationLane,
     selectAutomationLane,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      patterns: s.patterns,
+      currentPattern: s.currentPattern,
+      selectedAutomationLane: s.selectedAutomationLane,
+      addAutomationLane: s.addAutomationLane,
+      removeAutomationLane: s.removeAutomationLane,
+      toggleAutomationLane: s.toggleAutomationLane,
+      selectAutomationLane: s.selectAutomationLane,
+    }))
+  );
 
   const currentPatternData = patterns[currentPattern];
   const automationLanes = currentPatternData?.automation ?? [];
@@ -209,7 +222,9 @@ function AutomationLaneItem({
   onToggle,
   onRemove,
 }: AutomationLaneItemProps) {
-  const { addAutomationPoint, removeAutomationPoint } = useEngineStore();
+  // Use individual selectors for actions to prevent re-rendering when other state changes.
+  const addAutomationPoint = useEngineStore((s) => s.addAutomationPoint);
+  const removeAutomationPoint = useEngineStore((s) => s.removeAutomationPoint);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const formatTarget = (target: string) => {
