@@ -1,21 +1,45 @@
 "use client";
 
 import { useEngineStore, type AutomationLane, type AutomationTarget } from "@/store/engine";
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, memo } from "react";
+import { useShallow } from "zustand/react/shallow";
 
+/**
+ * AutomationEditor optimized for high-frequency playback.
+ *
+ * Uses granular Zustand selectors to isolate the component from the global 'currentStep'
+ * state which updates every 1/16th note. 'useShallow' ensures action references
+ * remain stable, preventing unnecessary parent re-renders.
+ */
 export function AutomationEditor() {
+  const currentPattern = useEngineStore((s) => s.currentPattern);
+  const selectedAutomationLane = useEngineStore((s) => s.selectedAutomationLane);
+  const automationLanes = useEngineStore((s) => s.patterns[s.currentPattern]?.automation ?? []);
+
   const {
-    patterns,
-    currentPattern,
-    selectedAutomationLane,
     addAutomationLane,
     removeAutomationLane,
     toggleAutomationLane,
     selectAutomationLane,
-  } = useEngineStore();
+  } = useEngineStore(useShallow((s) => ({
+    addAutomationLane: s.addAutomationLane,
+    removeAutomationLane: s.removeAutomationLane,
+    toggleAutomationLane: s.toggleAutomationLane,
+    selectAutomationLane: s.selectAutomationLane,
+  })));
 
-  const currentPatternData = patterns[currentPattern];
-  const automationLanes = currentPatternData?.automation ?? [];
+  // Stable handlers for child components to ensure React.memo is effective
+  const handleSelectLane = useCallback((laneId: string) => {
+    selectAutomationLane(laneId);
+  }, [selectAutomationLane]);
+
+  const handleToggleLane = useCallback((laneId: string) => {
+    toggleAutomationLane(currentPattern, laneId);
+  }, [currentPattern, toggleAutomationLane]);
+
+  const handleRemoveLane = useCallback((laneId: string) => {
+    removeAutomationLane(currentPattern, laneId);
+  }, [currentPattern, removeAutomationLane]);
 
   const [showAddLane, setShowAddLane] = useState(false);
   const [newTarget, setNewTarget] = useState<AutomationTarget>("master.volume");
@@ -181,9 +205,9 @@ export function AutomationEditor() {
               lane={lane}
               patternIndex={currentPattern}
               isSelected={selectedAutomationLane === lane.id}
-              onSelect={() => selectAutomationLane(lane.id)}
-              onToggle={() => toggleAutomationLane(currentPattern, lane.id)}
-              onRemove={() => removeAutomationLane(currentPattern, lane.id)}
+              onSelect={handleSelectLane}
+              onToggle={handleToggleLane}
+              onRemove={handleRemoveLane}
             />
           ))
         )}
@@ -196,12 +220,16 @@ interface AutomationLaneItemProps {
   lane: AutomationLane;
   patternIndex: number;
   isSelected: boolean;
-  onSelect: () => void;
-  onToggle: () => void;
-  onRemove: () => void;
+  onSelect: (id: string) => void;
+  onToggle: (id: string) => void;
+  onRemove: (id: string) => void;
 }
 
-function AutomationLaneItem({
+/**
+ * AutomationLaneItem memoized to skip canvas re-draws.
+ * Uses selective store subscriptions for actions to prevent re-renders on playback clock.
+ */
+const AutomationLaneItem = memo(function AutomationLaneItem({
   lane,
   patternIndex,
   isSelected,
@@ -209,7 +237,8 @@ function AutomationLaneItem({
   onToggle,
   onRemove,
 }: AutomationLaneItemProps) {
-  const { addAutomationPoint, removeAutomationPoint } = useEngineStore();
+  const addAutomationPoint = useEngineStore((s) => s.addAutomationPoint);
+  const removeAutomationPoint = useEngineStore((s) => s.removeAutomationPoint);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const formatTarget = (target: string) => {
@@ -338,14 +367,14 @@ function AutomationLaneItem({
             ? "border-border bg-surface-3"
             : "border-white/5 bg-surface-3 opacity-50"
       }`}
-      onClick={onSelect}
+      onClick={() => onSelect(lane.id)}
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onToggle();
+              onToggle(lane.id);
             }}
             className={`h-5 w-5 rounded ${
               lane.enabled ? "bg-teal-500" : "bg-white/20"
@@ -358,7 +387,7 @@ function AutomationLaneItem({
         <button
           onClick={(e) => {
             e.stopPropagation();
-            onRemove();
+            onRemove(lane.id);
           }}
           className="rounded px-2 py-1 text-xs text-red-400/80 hover:bg-red-500/10 hover:text-red-400"
         >
@@ -382,4 +411,4 @@ function AutomationLaneItem({
       </div>
     </div>
   );
-}
+});
