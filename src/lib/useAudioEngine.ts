@@ -275,23 +275,44 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+/**
+ * Linear interpolation between automation points at a normalized position (0..1).
+ * Expects points to be pre-sorted by position (enforced at store level).
+ * Uses binary search (O(log N)) to find the correct segment without allocations.
+ */
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
-  if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
-      const t = (b.position - a.position < 1e-9)
-        ? 0
-        : (position - a.position) / (b.position - a.position);
-      return a.value + t * (b.value - a.value);
+  const len = points.length;
+  if (len === 0) return null;
+  if (len === 1) return points[0].value;
+
+  // Clamp to boundaries
+  if (position <= points[0].position) return points[0].value;
+  if (position >= points[len - 1].position) return points[len - 1].value;
+
+  // Binary search for the segment [low, high] such that points[low].pos <= position < points[high].pos
+  let low = 0;
+  let high = len - 1;
+
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (points[mid].position <= position) {
+      low = mid + 1;
+    } else {
+      high = mid - 1;
     }
   }
-  return null;
+
+  // Segment found: points[high] is the last point <= position
+  const p1 = points[high];
+  const p2 = points[high + 1];
+
+  if (!p2) return p1.value;
+
+  const t = (p2.position - p1.position < 1e-9)
+    ? 0
+    : (position - p1.position) / (p2.position - p1.position);
+
+  return p1.value + t * (p2.value - p1.value);
 }
 
 // Schedule a sample-accurate automation value onto the appropriate AudioParam.

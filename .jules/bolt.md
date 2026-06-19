@@ -1,0 +1,3 @@
+## 2026-06-19 - Optimized High-Frequency Automation Interpolation
+**Learning:** The 'interpolateAutomation' function was a major bottleneck because it performed O(N log N) sorting and O(N) linear searching on every call in the audio loop. To optimize high-frequency paths, always maintain sorted data at the store level (verified in 'loadSession', 'addAutomationPoint', and 'updateAutomationPoint') and use binary search (O(log N)) for lookups with zero array allocations.
+**Action:** Move sorting and data preparation to the store level or initialization phase. Use binary search and avoid spreading/sorting arrays in functions called within the audio or render loops.
