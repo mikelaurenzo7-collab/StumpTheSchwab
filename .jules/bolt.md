@@ -1,0 +1,3 @@
+## 2025-05-15 - High-frequency Audio Engine Optimization
+**Learning:** The `interpolateAutomation` function was a major bottleneck because it performed O(N log N) sorting and array allocation on every call in the audio loop. Additionally, global store subscriptions in `useAudioEngine` lacked equality guards, causing hundreds of redundant Tone.js `AudioParam` updates on every sequencer tick.
+**Action:** Always maintain sorted data at the store level (verified in `loadSession`, `addAutomationPoint`, etc.) and use binary search (O(log N)) for lookups with zero array allocations in audio-rate paths. Implement manual reference-equality checks (e.g., `state.tracks === lastTracks`) in `useAudioEngine` to isolate expensive Web Audio updates from high-frequency playback state.
