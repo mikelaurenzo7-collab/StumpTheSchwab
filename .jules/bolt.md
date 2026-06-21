@@ -1,0 +1,3 @@
+## 2025-06-21 - Isolated high-frequency sequencer updates
+**Learning:** High-frequency UI updates (like a playhead in a music sequencer) cause expensive render cascades if the state (e.g., `currentStep`) is subscribed at a high level in the component tree. Even with `React.memo`, components will re-render if their props change on every tick.
+**Action:** Use granular Zustand selectors (`state => state.currentStep === stepIdx`) inside leaf-node components (like `StepCell`) to ensure only the affected components re-render. Additionally, stabilize event handlers by passing base handlers and using the component's own props (`trackId`, `stepIdx`) to invoke them, avoiding inline arrow functions.
