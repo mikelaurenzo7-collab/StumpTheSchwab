@@ -18,12 +18,51 @@ const velLabel = (v: number) =>
 const probLabel = (p: number) =>
   p >= 1 ? "100%" : p >= 0.75 ? "75%" : p >= 0.5 ? "50%" : "25%";
 
+// ── Playhead Status ────────────────────────────────────────────
+const PlayheadStatus = memo(function PlayheadStatus({ totalSteps }: { totalSteps: number }) {
+  const currentStep = useEngineStore((s) => s.currentStep);
+  return (
+    <span className="font-mono">
+      <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
+    </span>
+  );
+});
+
+// ── Active Track Count ─────────────────────────────────────────
+const ActiveTrackCount = memo(function ActiveTrackCount() {
+  const tracks = useEngineStore((s) => s.tracks);
+  const activeTrackCount = tracks.reduce(
+    (count, track) => count + (track.steps.some((step) => step > 0) ? 1 : 0),
+    0
+  );
+  return (
+    <span className="text-[10px] font-mono text-muted">
+      {tracks.length} lanes · {tracks[0]?.steps.length ?? 0} steps · {activeTrackCount} active
+    </span>
+  );
+});
+
+// ── Step Marker ────────────────────────────────────────────────
+const StepMarker = memo(function StepMarker({ index, beatStart }: { index: number; beatStart: boolean }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === index);
+  return (
+    <div
+      className={`w-8 text-center text-[9px] font-mono ${
+        isCurrent ? "font-bold text-accent" : "text-muted/60"
+      } ${beatStart ? "ml-1" : ""}`}
+    >
+      {index + 1}
+    </div>
+  );
+});
+
 // ── Single Step Cell ───────────────────────────────────────────
 const StepCell = memo(function StepCell({
+  trackId,
+  stepIdx,
   velocity,
   probability,
   nudge,
-  isCurrent,
   color,
   onPaint,
   onErase,
@@ -32,25 +71,29 @@ const StepCell = memo(function StepCell({
   onCtrlClick,
   beatStart,
 }: {
+  trackId: number;
+  stepIdx: number;
   velocity: number;
   probability: number;
   nudge: number;
-  isCurrent: boolean;
   color: string;
-  onPaint: () => void;
-  onErase: () => void;
-  onRightClick: (rect: DOMRect) => void;
-  onOpenDetail: (rect: DOMRect) => void;
-  onCtrlClick: () => void;
+  onPaint: (trackId: number, stepIdx: number) => void;
+  onErase: (trackId: number, stepIdx: number) => void;
+  onRightClick: (trackId: number, stepIdx: number, rect: DOMRect) => void;
+  onOpenDetail: (trackId: number, stepIdx: number, rect: DOMRect) => void;
+  onCtrlClick: (trackId: number, stepIdx: number) => void;
   beatStart: boolean;
 }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === stepIdx);
   const singleClickEraseTimer = useRef<number | null>(null);
+
   const clearSingleClickEraseTimer = useCallback(() => {
     if (singleClickEraseTimer.current !== null) {
       window.clearTimeout(singleClickEraseTimer.current);
       singleClickEraseTimer.current = null;
     }
   }, []);
+
   const active = velocity > 0;
   const hasProb = active && probability < 1;
   const hasNudge = active && nudge !== 0;
@@ -73,41 +116,41 @@ const StepCell = memo(function StepCell({
           return;
         }
         if (e.ctrlKey || e.metaKey) {
-          onCtrlClick();
+          onCtrlClick(trackId, stepIdx);
           return;
         }
         if (active) {
           paintState.mode = "erase";
         } else {
           paintState.mode = "paint";
-          onPaint();
+          onPaint(trackId, stepIdx);
         }
       }}
       onClick={(e) => {
         if (!active || e.ctrlKey || e.metaKey || e.detail > 1) return;
         clearSingleClickEraseTimer();
         singleClickEraseTimer.current = window.setTimeout(() => {
-          onErase();
+          onErase(trackId, stepIdx);
           singleClickEraseTimer.current = null;
         }, SINGLE_CLICK_COMMIT_DELAY_MS);
       }}
       onMouseEnter={() => {
         if (paintState.mode === "paint" && !active) {
-          onPaint();
+          onPaint(trackId, stepIdx);
         } else if (paintState.mode === "erase" && active) {
-          onErase();
+          onErase(trackId, stepIdx);
         }
       }}
       onContextMenu={(e) => {
         e.preventDefault();
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        onRightClick(rect);
+        onRightClick(trackId, stepIdx, rect);
       }}
       onDoubleClick={(e) => {
         e.preventDefault();
         clearSingleClickEraseTimer();
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        onOpenDetail(rect);
+        onOpenDetail(trackId, stepIdx, rect);
       }}
       title={
         active
@@ -167,7 +210,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr,
   melodic,
   pianoRollOpen,
-  currentStep,
   canPaste,
   euclideanOpen,
   onPaintStep,
@@ -190,7 +232,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr: number[];
   melodic: boolean;
   pianoRollOpen: boolean;
-  currentStep: number;
   canPaste: boolean;
   euclideanOpen: boolean;
   onPaintStep: (trackId: number, step: number) => void;
@@ -238,17 +279,18 @@ const TrackRow = memo(function TrackRow({
         {steps.map((velocity, stepIdx) => (
           <StepCell
             key={stepIdx}
+            trackId={trackId}
+            stepIdx={stepIdx}
             velocity={velocity}
             probability={probabilities[stepIdx] ?? 1.0}
             nudge={nudgeArr[stepIdx] ?? 0}
-            isCurrent={currentStep === stepIdx}
             color={color}
             beatStart={stepIdx > 0 && stepIdx % 4 === 0}
-            onPaint={() => onPaintStep(trackId, stepIdx)}
-            onErase={() => onEraseStep(trackId, stepIdx)}
-            onRightClick={(rect: DOMRect) => onRightClickStep(trackId, stepIdx, rect)}
-            onOpenDetail={(rect: DOMRect) => onRightClickStep(trackId, stepIdx, rect)}
-            onCtrlClick={() => onCtrlClick(trackId, stepIdx)}
+            onPaint={onPaintStep}
+            onErase={onEraseStep}
+            onRightClick={onRightClickStep}
+            onOpenDetail={onRightClickStep}
+            onCtrlClick={onCtrlClick}
           />
         ))}
       </div>
@@ -314,7 +356,6 @@ const TrackRow = memo(function TrackRow({
 // ── Step Sequencer Grid ────────────────────────────────────────
 export function StepSequencer() {
   const tracks = useEngineStore((s) => s.tracks);
-  const currentStep = useEngineStore((s) => s.currentStep);
   const toggleStep = useEngineStore((s) => s.toggleStep);
   const setStepProbability = useEngineStore((s) => s.setStepProbability);
   const dragSeenRef = useRef<Set<string>>(new Set());
@@ -332,6 +373,7 @@ export function StepSequencer() {
       window.removeEventListener("mouseleave", end);
     };
   }, []);
+
   const clearTrack = useEngineStore((s) => s.clearTrack);
   const pianoRollTrack = useEngineStore((s) => s.pianoRollTrack);
   const setPianoRollTrack = useEngineStore((s) => s.setPianoRollTrack);
@@ -346,11 +388,8 @@ export function StepSequencer() {
     step: number;
     rect: DOMRect;
   } | null>(null);
+
   const totalSteps = tracks[0]?.steps.length ?? 0;
-  const activeTrackCount = tracks.reduce(
-    (count, track) => count + (track.steps.some((step) => step > 0) ? 1 : 0),
-    0
-  );
 
   const handlePaintStep = useCallback(
     (trackId: number, step: number) => {
@@ -448,9 +487,7 @@ export function StepSequencer() {
           <h2 className="text-[12px] font-bold tracking-tight text-foreground">
             Step canvas
           </h2>
-          <span className="text-[10px] font-mono text-muted">
-            {tracks.length} lanes · {totalSteps} steps · {activeTrackCount} active
-          </span>
+          <ActiveTrackCount />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted">
           <span><kbd className="kbd">drag</kbd> paint</span>
@@ -458,9 +495,7 @@ export function StepSequencer() {
           <span><kbd className="kbd">ctrl-click</kbd> chance</span>
           <span><kbd className="kbd">E</kbd> Euclid</span>
           <span className="opacity-40">·</span>
-          <span className="font-mono">
-            <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
-          </span>
+          <PlayheadStatus totalSteps={totalSteps} />
         </div>
       </div>
 
@@ -474,14 +509,7 @@ export function StepSequencer() {
                 </div>
                 <div className="mx-2 flex items-center gap-0.5">
                   {tracks[0]?.steps.map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-8 text-center text-[9px] font-mono ${
-                        currentStep === i ? "font-bold text-accent" : "text-muted/60"
-                      } ${i > 0 && i % 4 === 0 ? "ml-1" : ""}`}
-                    >
-                      {i + 1}
-                    </div>
+                    <StepMarker key={i} index={i} beatStart={i > 0 && i % 4 === 0} />
                   ))}
                 </div>
                 <div className="ml-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
@@ -502,7 +530,6 @@ export function StepSequencer() {
                   nudgeArr={track.nudge}
                   melodic={track.sound.melodic}
                   pianoRollOpen={pianoRollTrack === track.id}
-                  currentStep={currentStep}
                   canPaste={canPaste}
                   euclideanOpen={euclideanTrack === track.id}
                   onPaintStep={handlePaintStep}
