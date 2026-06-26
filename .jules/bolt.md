@@ -1,0 +1,3 @@
+## 2026-06-22 - Optimize StepSequencer re-renders
+**Learning:** High-frequency UI updates like a sequencer playhead (e.g., 'currentStep') cause massive CPU overhead and render cascades if subscribed at the top of a large component tree. Granular Zustand selectors (e.g., 's => s.currentStep === index') inside leaf-node components like 'StepCell' or 'StepMarker' effectively isolate updates. Additionally, stabilize event handlers by passing base handlers and identifying props (trackId, stepIdx) to avoid inline arrow functions in render loops.
+**Action:** Always move high-frequency subscriptions (playhead, timers, meters) to the most granular component possible. Use selectors that return primitive values or stable booleans.
