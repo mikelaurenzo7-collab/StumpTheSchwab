@@ -4,24 +4,39 @@ import { useEngineStore } from "@/store/engine";
 import { generateNoteRange, isBlackKey } from "@/lib/sounds";
 import { memo, useRef, useState } from "react";
 
+// ── Piano Roll Sub-components ──────────────────────────────────
+const PianoRollStepMarker = memo(function PianoRollStepMarker({ index }: { index: number }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === index);
+  return (
+    <div
+      className={`w-7 text-center text-[8px] font-mono ${
+        isCurrent ? "text-accent" : "text-muted/40"
+      } ${index > 0 && index % 4 === 0 ? "ml-0.5" : ""}`}
+    >
+      {index + 1}
+    </div>
+  );
+});
+
 // ── Single Note Cell ──────────────────────────────────────────
 const NoteCell = memo(function NoteCell({
+  stepIdx,
   active,
   velocity,
-  isCurrent,
   color,
   beatStart,
   onMouseDown,
   onMouseEnter,
 }: {
+  stepIdx: number;
   active: boolean;
   velocity: number;
-  isCurrent: boolean;
   color: string;
   beatStart: boolean;
   onMouseDown: () => void;
   onMouseEnter: () => void;
 }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === stepIdx);
   return (
     <div
       onMouseDown={(e) => { e.preventDefault(); onMouseDown(); }}
@@ -50,7 +65,6 @@ const NoteCell = memo(function NoteCell({
 export function PianoRoll() {
   const pianoRollTrack = useEngineStore((s) => s.pianoRollTrack);
   const tracks = useEngineStore((s) => s.tracks);
-  const currentStep = useEngineStore((s) => s.currentStep);
   const pianoRollToggleNote = useEngineStore((s) => s.pianoRollToggleNote);
   const setPianoRollTrack = useEngineStore((s) => s.setPianoRollTrack);
 
@@ -134,14 +148,7 @@ export function PianoRoll() {
             <div className="w-14 shrink-0" />
             <div className="flex items-center gap-0">
               {track.steps.map((_, i) => (
-                <div
-                  key={i}
-                  className={`w-7 text-center text-[8px] font-mono ${
-                    currentStep === i ? "text-accent" : "text-muted/40"
-                  } ${i > 0 && i % 4 === 0 ? "ml-0.5" : ""}`}
-                >
-                  {i + 1}
-                </div>
+                <PianoRollStepMarker key={i} index={i} />
               ))}
             </div>
           </div>
@@ -183,9 +190,9 @@ export function PianoRoll() {
                     return (
                       <NoteCell
                         key={stepIdx}
+                        stepIdx={stepIdx}
                         active={isActiveHere}
                         velocity={velocity}
-                        isCurrent={currentStep === stepIdx}
                         color={track.sound.color}
                         beatStart={stepIdx > 0 && stepIdx % 4 === 0}
                         onMouseDown={() => handleMouseDown(stepIdx, note)}

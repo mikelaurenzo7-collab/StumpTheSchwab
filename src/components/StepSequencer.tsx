@@ -18,12 +18,48 @@ const velLabel = (v: number) =>
 const probLabel = (p: number) =>
   p >= 1 ? "100%" : p >= 0.75 ? "75%" : p >= 0.5 ? "50%" : "25%";
 
+// ── Status Displays ────────────────────────────────────────────
+const PlayheadStatus = memo(function PlayheadStatus({ totalSteps }: { totalSteps: number }) {
+  const currentStep = useEngineStore((s) => s.currentStep);
+  return (
+    <span className="font-mono">
+      <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
+    </span>
+  );
+});
+
+const ActiveTrackCount = memo(function ActiveTrackCount({ totalSteps }: { totalSteps: number }) {
+  const tracks = useEngineStore((s) => s.tracks);
+  const activeTrackCount = tracks.reduce(
+    (count, track) => count + (track.steps.some((step) => step > 0) ? 1 : 0),
+    0
+  );
+  return (
+    <span className="text-[10px] font-mono text-muted">
+      {tracks.length} lanes · {totalSteps} steps · {activeTrackCount} active
+    </span>
+  );
+});
+
+const StepMarker = memo(function StepMarker({ index }: { index: number }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === index);
+  return (
+    <div
+      className={`w-8 text-center text-[9px] font-mono ${
+        isCurrent ? "font-bold text-accent" : "text-muted/60"
+      } ${index > 0 && index % 4 === 0 ? "ml-1" : ""}`}
+    >
+      {index + 1}
+    </div>
+  );
+});
+
 // ── Single Step Cell ───────────────────────────────────────────
 const StepCell = memo(function StepCell({
+  stepIdx,
   velocity,
   probability,
   nudge,
-  isCurrent,
   color,
   onPaint,
   onErase,
@@ -32,10 +68,10 @@ const StepCell = memo(function StepCell({
   onCtrlClick,
   beatStart,
 }: {
+  stepIdx: number;
   velocity: number;
   probability: number;
   nudge: number;
-  isCurrent: boolean;
   color: string;
   onPaint: () => void;
   onErase: () => void;
@@ -44,6 +80,7 @@ const StepCell = memo(function StepCell({
   onCtrlClick: () => void;
   beatStart: boolean;
 }) {
+  const isCurrent = useEngineStore((s) => s.currentStep === stepIdx);
   const singleClickEraseTimer = useRef<number | null>(null);
   const clearSingleClickEraseTimer = useCallback(() => {
     if (singleClickEraseTimer.current !== null) {
@@ -167,7 +204,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr,
   melodic,
   pianoRollOpen,
-  currentStep,
   canPaste,
   euclideanOpen,
   onPaintStep,
@@ -190,7 +226,6 @@ const TrackRow = memo(function TrackRow({
   nudgeArr: number[];
   melodic: boolean;
   pianoRollOpen: boolean;
-  currentStep: number;
   canPaste: boolean;
   euclideanOpen: boolean;
   onPaintStep: (trackId: number, step: number) => void;
@@ -238,10 +273,10 @@ const TrackRow = memo(function TrackRow({
         {steps.map((velocity, stepIdx) => (
           <StepCell
             key={stepIdx}
+            stepIdx={stepIdx}
             velocity={velocity}
             probability={probabilities[stepIdx] ?? 1.0}
             nudge={nudgeArr[stepIdx] ?? 0}
-            isCurrent={currentStep === stepIdx}
             color={color}
             beatStart={stepIdx > 0 && stepIdx % 4 === 0}
             onPaint={() => onPaintStep(trackId, stepIdx)}
@@ -314,7 +349,6 @@ const TrackRow = memo(function TrackRow({
 // ── Step Sequencer Grid ────────────────────────────────────────
 export function StepSequencer() {
   const tracks = useEngineStore((s) => s.tracks);
-  const currentStep = useEngineStore((s) => s.currentStep);
   const toggleStep = useEngineStore((s) => s.toggleStep);
   const setStepProbability = useEngineStore((s) => s.setStepProbability);
   const dragSeenRef = useRef<Set<string>>(new Set());
@@ -347,10 +381,6 @@ export function StepSequencer() {
     rect: DOMRect;
   } | null>(null);
   const totalSteps = tracks[0]?.steps.length ?? 0;
-  const activeTrackCount = tracks.reduce(
-    (count, track) => count + (track.steps.some((step) => step > 0) ? 1 : 0),
-    0
-  );
 
   const handlePaintStep = useCallback(
     (trackId: number, step: number) => {
@@ -448,9 +478,7 @@ export function StepSequencer() {
           <h2 className="text-[12px] font-bold tracking-tight text-foreground">
             Step canvas
           </h2>
-          <span className="text-[10px] font-mono text-muted">
-            {tracks.length} lanes · {totalSteps} steps · {activeTrackCount} active
-          </span>
+          <ActiveTrackCount totalSteps={totalSteps} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted">
           <span><kbd className="kbd">drag</kbd> paint</span>
@@ -458,9 +486,7 @@ export function StepSequencer() {
           <span><kbd className="kbd">ctrl-click</kbd> chance</span>
           <span><kbd className="kbd">E</kbd> Euclid</span>
           <span className="opacity-40">·</span>
-          <span className="font-mono">
-            <span className="text-accent">▸</span> {currentStep + 1}/{totalSteps}
-          </span>
+          <PlayheadStatus totalSteps={totalSteps} />
         </div>
       </div>
 
@@ -474,14 +500,7 @@ export function StepSequencer() {
                 </div>
                 <div className="mx-2 flex items-center gap-0.5">
                   {tracks[0]?.steps.map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-8 text-center text-[9px] font-mono ${
-                        currentStep === i ? "font-bold text-accent" : "text-muted/60"
-                      } ${i > 0 && i % 4 === 0 ? "ml-1" : ""}`}
-                    >
-                      {i + 1}
-                    </div>
+                    <StepMarker key={i} index={i} />
                   ))}
                 </div>
                 <div className="ml-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-muted/90">
@@ -502,7 +521,6 @@ export function StepSequencer() {
                   nudgeArr={track.nudge}
                   melodic={track.sound.melodic}
                   pianoRollOpen={pianoRollTrack === track.id}
-                  currentStep={currentStep}
                   canPaste={canPaste}
                   euclideanOpen={euclideanTrack === track.id}
                   onPaintStep={handlePaintStep}
