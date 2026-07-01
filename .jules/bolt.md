@@ -1,0 +1,3 @@
+## 2025-05-15 - High-frequency Audio Engine Bottlenecks
+**Learning:** The 'interpolateAutomation' function and global store subscriptions in 'useAudioEngine' were major performance sinks. 'interpolateAutomation' was performing O(N log N) sorting and O(N) linear search on every call in the audio loop. Global subscriptions were executing redundant Tone.js updates every 1/16th note when 'currentStep' changed, even when parameters hadn't.
+**Action:** Always maintain sorted data at the store level and use binary search (O(log N)) for high-frequency lookups with zero array allocations. Implement manual reference-equality guards in Zustand subscriptions within high-frequency components to isolate expensive side effects from high-frequency state changes.
