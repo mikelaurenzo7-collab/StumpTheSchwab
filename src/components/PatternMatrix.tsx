@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useEngineStore, PATTERN_LABELS, MAX_PATTERNS } from "@/store/engine";
+import { useCallback, useMemo, useState, memo, useRef } from "react";
+import { useEngineStore, PATTERN_LABELS } from "@/store/engine";
 import { DEFAULT_KIT } from "@/lib/sounds";
+import { useShallow } from "zustand/react/shallow";
 
 /**
  * Pattern Matrix — Ableton-style clip launcher
@@ -13,36 +14,203 @@ import { DEFAULT_KIT } from "@/lib/sounds";
  * entire song and allows live jamming across patterns.
  */
 
-export function PatternMatrix() {
-  const tracks = useEngineStore((s) => s.tracks);
-  const patterns = useEngineStore((s) => s.patterns);
+interface PatternCellProps {
+  tIdx: number;
+  pIdx: number;
+  trackName: string;
+  trackColor: string;
+  isInChain: boolean;
+  onClick: (tIdx: number, pIdx: number) => void;
+}
+
+const PlayingIndicator = memo(({ tIdx, pIdx }: { tIdx: number; pIdx: number }) => {
+  const isVisible = useEngineStore((s) =>
+    s.playbackState === "playing" && pIdx === (s.trackSlots[tIdx] ?? s.currentPattern)
+  );
+
+  if (!isVisible) return null;
+  return <div className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />;
+});
+PlayingIndicator.displayName = "PlayingIndicator";
+
+const PatternCell = memo(({ tIdx, pIdx, trackName, trackColor, isInChain, onClick }: PatternCellProps) => {
+  // Granular subscriptions to isolate re-renders
+  // Cell only re-renders if its track's active slot moves here, or if the global pattern changes
+  const isTrackActive = useEngineStore((s) => pIdx === (s.trackSlots[tIdx] ?? s.currentPattern));
+  const isGlobalCurrent = useEngineStore((s) => pIdx === s.currentPattern);
+
+  // Density depends on pattern data. This component will re-render if the
+  // saved pattern data for this specific track/pattern changes.
+  // Note: We use useShallow because s.patterns[pIdx]?.steps[tIdx] is a new array
+  // every time that specific pattern is snapshotted (e.g. on pattern switch).
+  const steps = useEngineStore(useShallow((s) => s.patterns[pIdx]?.steps[tIdx] ?? []));
+
+  const density = useMemo(() => {
+    const hits = steps.filter((v) => v > 0).length;
+    return hits / (steps.length || 1);
+  }, [steps]);
+
+  const isActive = density > 0;
+
+  return (
+    <button
+      onClick={() => onClick(tIdx, pIdx)}
+      className={`group relative flex-1 overflow-hidden rounded-md transition-all ${
+        isTrackActive
+          ? "ring-1 ring-offset-1 ring-offset-background"
+          : ""
+      } ${
+        isInChain && !isTrackActive
+          ? "border border-accent/20"
+          : "border border-transparent"
+      }`}
+      style={{
+        height: "28px",
+        backgroundColor: isActive
+          ? `${trackColor}${Math.round(density * 160 + 40).toString(16).padStart(2, "0")}`
+          : "var(--surface-2)",
+        // Per-track slot = track color ring; global column = accent ring
+        ["--tw-ring-color" as string]: isGlobalCurrent ? "var(--accent)" : trackColor,
+      }}
+      title={`${trackName} · Pattern ${PATTERN_LABELS[pIdx]} · ${Math.round(density * 100)}% density\nClick to launch clip for this track`}
+    >
+      {/* Mini step dots */}
+      <div className="absolute inset-0 flex items-center justify-center gap-[1px] px-0.5">
+        {steps.slice(0, 16).map((v, sIdx) => (
+          <div
+            key={sIdx}
+            className="rounded-full"
+            style={{
+              width: "2px",
+              height: v > 0 ? `${Math.max(2, v * 10)}px` : "2px",
+              backgroundColor: v > 0 ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.08)",
+              opacity: isTrackActive ? 1 : 0.6,
+            }}
+          />
+        ))}
+      </div>
+
+      <PlayingIndicator tIdx={tIdx} pIdx={pIdx} />
+
+      {/* Hover overlay */}
+      <div className="absolute inset-0 bg-white/0 group-hover:bg-white/10 transition-colors" />
+    </button>
+  );
+});
+
+PatternCell.displayName = "PatternCell";
+
+interface PatternRowProps {
+  tIdx: number;
+  chainMap: Set<number>;
+  onCellClick: (tIdx: number, pIdx: number) => void;
+}
+
+const PatternRow = memo(({ tIdx, chainMap, onCellClick }: PatternRowProps) => {
+  // Subscribe only to the minimal track info needed to avoid re-renders on step changes
+  const customSampleName = useEngineStore((s) => s.tracks[tIdx]?.customSampleName);
+  const trackName = customSampleName || DEFAULT_KIT[tIdx]?.name || `T${tIdx + 1}`;
+  const trackColor = DEFAULT_KIT[tIdx]?.color || "#8b5cf6";
+
+  return (
+    <div className="flex items-center gap-1">
+      {/* Track label */}
+      <div
+        className="flex w-20 items-center gap-1.5 rounded-md bg-surface-2 px-1.5 py-1"
+        style={{ borderLeft: `2px solid ${trackColor}` }}
+      >
+        <div
+          className="h-2 w-2 rounded-full"
+          style={{ backgroundColor: trackColor }}
+        />
+        <span className="truncate text-[10px] font-semibold text-foreground">
+          {trackName}
+        </span>
+      </div>
+
+      {/* Pattern cells */}
+      <div className="flex flex-1 gap-1">
+        {PATTERN_LABELS.map((_, pIdx) => (
+          <PatternCell
+            key={pIdx}
+            tIdx={tIdx}
+            pIdx={pIdx}
+            trackName={trackName}
+            trackColor={trackColor}
+            isInChain={chainMap.has(pIdx)}
+            onClick={onCellClick}
+          />
+        ))}
+      </div>
+    </div>
+  );
+});
+
+PatternRow.displayName = "PatternRow";
+
+interface PatternHeaderProps {
+  chainMap: Set<number>;
+  copySource: number | null;
+  onCopyToggle: () => void;
+}
+
+const PatternHeader = memo(({ chainMap, copySource, onCopyToggle }: PatternHeaderProps) => {
   const currentPattern = useEngineStore((s) => s.currentPattern);
-  const trackSlots = useEngineStore((s) => s.trackSlots);
   const setCurrentPattern = useEngineStore((s) => s.setCurrentPattern);
-  const setTrackSlot = useEngineStore((s) => s.setTrackSlot);
   const resetTrackSlots = useEngineStore((s) => s.resetTrackSlots);
+
+  return (
+    <div className="flex items-center gap-1">
+      <div className="w-20 text-[9px] font-bold uppercase tracking-[0.18em] text-muted" />
+      <div className="flex flex-1 gap-1">
+        {PATTERN_LABELS.map((label, i) => (
+          <button
+            key={i}
+            onClick={() => { setCurrentPattern(i); resetTrackSlots(); }}
+            className={`flex-1 rounded-md py-1 text-[10px] font-bold transition-colors ${
+              i === currentPattern
+                ? "bg-accent text-[#1a1408]"
+                : chainMap.has(i)
+                  ? "bg-accent/15 text-accent"
+                  : "bg-surface-2 text-muted hover:bg-surface-3 hover:text-foreground"
+            }`}
+            title={`Switch all tracks to pattern ${label}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <button
+        onClick={onCopyToggle}
+        className={`ml-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+          copySource !== null
+            ? "bg-accent text-[#1a1408]"
+            : "bg-surface-2 text-muted hover:bg-surface-3"
+        }`}
+        title="Copy pattern"
+      >
+        {copySource !== null ? "Cancel" : "Copy"}
+      </button>
+    </div>
+  );
+});
+
+PatternHeader.displayName = "PatternHeader";
+
+export function PatternMatrix() {
+  // Use track length instead of full tracks array to avoid re-rendering on step changes
+  const trackCount = useEngineStore((s) => s.tracks.length);
+  const chain = useEngineStore(useShallow((s) => s.chain));
+  const currentPattern = useEngineStore((s) => s.currentPattern);
   const copyPattern = useEngineStore((s) => s.copyPattern);
-  const playbackState = useEngineStore((s) => s.playbackState);
-  const chain = useEngineStore((s) => s.chain);
+  const setTrackSlot = useEngineStore((s) => s.setTrackSlot);
 
   const [copySource, setCopySource] = useState<number | null>(null);
-  const [hoveredCell, setHoveredCell] = useState<{ row: number; col: number } | null>(null);
 
-  // Build density heatmap for each track×pattern cell
-  const densityMap = useMemo(() => {
-    const map: number[][] = [];
-    for (let t = 0; t < tracks.length; t++) {
-      const row: number[] = [];
-      for (let p = 0; p < MAX_PATTERNS; p++) {
-        const patternData = patterns[p];
-        const steps = patternData?.steps[t] ?? [];
-        const hits = steps.filter((v) => v > 0).length;
-        row.push(hits / (steps.length || 1));
-      }
-      map.push(row);
-    }
-    return map;
-  }, [patterns, tracks.length]);
+  // Use a ref to make handleCellClick stable even when copySource changes.
+  // This prevents all cells from re-rendering when entering/exiting copy mode.
+  const copySourceRef = useRef<number | null>(null);
+  copySourceRef.current = copySource;
 
   // Chain presence map
   const chainMap = useMemo(() => {
@@ -53,16 +221,14 @@ export function PatternMatrix() {
 
   const handleCellClick = useCallback(
     (trackIdx: number, patternIdx: number) => {
-      if (copySource !== null) {
-        copyPattern(copySource, patternIdx);
+      if (copySourceRef.current !== null) {
+        copyPattern(copySourceRef.current, patternIdx);
         setCopySource(null);
         return;
       }
-      // Set this track's individual clip slot so it reads from patternIdx
-      // independently, enabling Ableton-style per-track clip launching.
       setTrackSlot(trackIdx, patternIdx);
     },
-    [copySource, copyPattern, setTrackSlot]
+    [copyPattern, setTrackSlot]
   );
 
   const handleCopy = useCallback(() => {
@@ -71,130 +237,21 @@ export function PatternMatrix() {
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Header row: pattern labels — clicking resets ALL track slots to this pattern */}
-      <div className="flex items-center gap-1">
-        <div className="w-20 text-[9px] font-bold uppercase tracking-[0.18em] text-muted" />
-        <div className="flex flex-1 gap-1">
-          {PATTERN_LABELS.map((label, i) => (
-            <button
-              key={i}
-              onClick={() => { setCurrentPattern(i); resetTrackSlots(); }}
-              className={`flex-1 rounded-md py-1 text-[10px] font-bold transition-colors ${
-                i === currentPattern
-                  ? "bg-accent text-[#1a1408]"
-                  : chainMap.has(i)
-                    ? "bg-accent/15 text-accent"
-                    : "bg-surface-2 text-muted hover:bg-surface-3 hover:text-foreground"
-              }`}
-              title={`Switch all tracks to pattern ${label}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <button
-          onClick={handleCopy}
-          className={`ml-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
-            copySource !== null
-              ? "bg-accent text-[#1a1408]"
-              : "bg-surface-2 text-muted hover:bg-surface-3"
-          }`}
-          title="Copy pattern"
-        >
-          {copySource !== null ? "Cancel" : "Copy"}
-        </button>
-      </div>
+      <PatternHeader
+        chainMap={chainMap}
+        copySource={copySource}
+        onCopyToggle={handleCopy}
+      />
 
-      {/* Grid rows */}
       <div className="flex flex-col gap-1">
-        {tracks.map((track, tIdx) => {
-          const trackName = track.customSampleName || DEFAULT_KIT[tIdx]?.name || `T${tIdx + 1}`;
-          const trackColor = DEFAULT_KIT[tIdx]?.color || "#8b5cf6";
-
-          return (
-            <div key={tIdx} className="flex items-center gap-1">
-              {/* Track label */}
-              <div
-                className="flex w-20 items-center gap-1.5 rounded-md bg-surface-2 px-1.5 py-1"
-                style={{ borderLeft: `2px solid ${trackColor}` }}
-              >
-                <div
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: trackColor }}
-                />
-                <span className="truncate text-[10px] font-semibold text-foreground">
-                  {trackName}
-                </span>
-              </div>
-
-              {/* Pattern cells */}
-              <div className="flex flex-1 gap-1">
-                {PATTERN_LABELS.map((_, pIdx) => {
-                  const density = densityMap[tIdx]?.[pIdx] ?? 0;
-                  // A cell is "active" if THIS TRACK's slot points at this pattern
-                  const isTrackActive = pIdx === (trackSlots[tIdx] ?? currentPattern);
-                  // Global current pattern (all-track column)
-                  const isGlobalCurrent = pIdx === currentPattern;
-                  const isActive = density > 0;
-                  const isInChain = chainMap.has(pIdx);
-
-                  return (
-                    <button
-                      key={pIdx}
-                      onClick={() => handleCellClick(tIdx, pIdx)}
-                      onMouseEnter={() => setHoveredCell({ row: tIdx, col: pIdx })}
-                      onMouseLeave={() => setHoveredCell(null)}
-                      className={`relative flex-1 overflow-hidden rounded-md transition-all ${
-                        isTrackActive
-                          ? "ring-1 ring-offset-1 ring-offset-background"
-                          : ""
-                      } ${
-                        isInChain && !isTrackActive
-                          ? "border border-accent/20"
-                          : "border border-transparent"
-                      }`}
-                      style={{
-                        height: "28px",
-                        backgroundColor: isActive
-                          ? `${trackColor}${Math.round(density * 160 + 40).toString(16).padStart(2, "0")}`
-                          : "var(--surface-2)",
-                        // Per-track slot = track color ring; global column = accent ring
-                        ["--tw-ring-color" as string]: isGlobalCurrent ? "var(--accent)" : trackColor,
-                      }}
-                      title={`${trackName} · Pattern ${PATTERN_LABELS[pIdx]} · ${Math.round(density * 100)}% density\nClick to launch clip for this track`}
-                    >
-                      {/* Mini step dots */}
-                      <div className="absolute inset-0 flex items-center justify-center gap-[1px] px-0.5">
-                        {patterns[pIdx]?.steps[tIdx]?.slice(0, 16).map((v, sIdx) => (
-                          <div
-                            key={sIdx}
-                            className="rounded-full"
-                            style={{
-                              width: "2px",
-                              height: v > 0 ? `${Math.max(2, v * 10)}px` : "2px",
-                              backgroundColor: v > 0 ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.08)",
-                              opacity: isTrackActive ? 1 : 0.6,
-                            }}
-                          />
-                        ))}
-                      </div>
-
-                      {/* Playing indicator — show on this track's active slot */}
-                      {isTrackActive && playbackState === "playing" && (
-                        <div className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-                      )}
-
-                      {/* Hover overlay */}
-                      {hoveredCell?.row === tIdx && hoveredCell?.col === pIdx && (
-                        <div className="absolute inset-0 bg-white/10" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        {Array.from({ length: trackCount }).map((_, tIdx) => (
+          <PatternRow
+            key={tIdx}
+            tIdx={tIdx}
+            chainMap={chainMap}
+            onCellClick={handleCellClick}
+          />
+        ))}
       </div>
 
       {/* Legend */}
