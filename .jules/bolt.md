@@ -1,0 +1,3 @@
+## 2026-07-04 - Reference Equality Guards in Audio Engine Subscriptions
+**Learning:** In projects using Tone.js and Zustand, subscribing to the entire store in `useEffect` without guards causes expensive Web Audio updates (AudioParam assignments, LFO restarts) on every high-frequency playhead update (`currentStep`), even if the underlying parameter data hasn't changed.
+**Action:** Always implement manual reference-equality checks (`state.tracks === lastTracks`, `state.bpm === prevBpm`) inside Zustand `.subscribe` callbacks within `useAudioEngine` to isolate Web Audio side effects from unrelated high-frequency state changes.
