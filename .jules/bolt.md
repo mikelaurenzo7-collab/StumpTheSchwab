@@ -1,0 +1,3 @@
+## 2025-05-15 - [Audio Engine Subscription Guards & Binary Search Automation]
+**Learning:** The audio engine in Tone.js apps can become a major bottleneck if it subscribes to a global store (like Zustand) without equality guards. Every 1/16th note update to `currentStep` triggers redundant `AudioParam` assignments across the entire engine. Additionally, (N \log N)$ sorting of automation points in the audio callback is extremely expensive.
+**Action:** Always implement manual reference-equality guards (`state.tracks === prevTracks`) in audio engine subscriptions. Enforce sorted data invariants at the store level and use binary search ((\log N)$) for high-frequency lookups with zero allocations.

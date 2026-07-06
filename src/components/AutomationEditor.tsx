@@ -257,7 +257,8 @@ function AutomationLaneItem({
     ctx.lineWidth = 2;
     ctx.beginPath();
 
-    const sortedPoints = [...lane.points].sort((a, b) => a.position - b.position);
+    // Store ensures points are always sorted by position
+    const sortedPoints = lane.points;
 
     sortedPoints.forEach((point, i) => {
       const x = point.position * width;
