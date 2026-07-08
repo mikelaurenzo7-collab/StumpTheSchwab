@@ -80,18 +80,18 @@ function createProgram(gl: WebGLRenderingContext, vs: string, fs: string): WebGL
   return program;
 }
 
-function perspective(fov: number, aspect: number, near: number, far: number): Float32Array {
+function perspective(fov: number, aspect: number, near: number, far: number, out?: Float32Array): Float32Array {
   const f = 1.0 / Math.tan(fov / 2);
   const nf = 1 / (near - far);
-  return new Float32Array([
-    f / aspect, 0, 0, 0,
-    0, f, 0, 0,
-    0, 0, (far + near) * nf, -1,
-    0, 0, 2 * far * near * nf, 0,
-  ]);
+  const res = out || new Float32Array(16);
+  res[0] = f / aspect; res[1] = 0; res[2] = 0; res[3] = 0;
+  res[4] = 0; res[5] = f; res[6] = 0; res[7] = 0;
+  res[8] = 0; res[9] = 0; res[10] = (far + near) * nf; res[11] = -1;
+  res[12] = 0; res[13] = 0; res[14] = 2 * far * near * nf; res[15] = 0;
+  return res;
 }
 
-function lookAt(eye: [number, number, number], center: [number, number, number], up: [number, number, number]): Float32Array {
+function lookAt(eye: [number, number, number], center: [number, number, number], up: [number, number, number], out?: Float32Array): Float32Array {
   let z0 = eye[0] - center[0], z1 = eye[1] - center[1], z2 = eye[2] - center[2];
   let len = Math.hypot(z0, z1, z2);
   z0 /= len; z1 /= len; z2 /= len;
@@ -103,15 +103,15 @@ function lookAt(eye: [number, number, number], center: [number, number, number],
   const y0 = z1 * x2 - z2 * x1;
   const y1 = z2 * x0 - z0 * x2;
   const y2 = z0 * x1 - z1 * x0;
-  return new Float32Array([
-    x0, y0, z0, 0,
-    x1, y1, z1, 0,
-    x2, y2, z2, 0,
-    -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]),
-    -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]),
-    -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]),
-    1,
-  ]);
+  const res = out || new Float32Array(16);
+  res[0] = x0; res[1] = y0; res[2] = z0; res[3] = 0;
+  res[4] = x1; res[5] = y1; res[6] = z1; res[7] = 0;
+  res[8] = x2; res[9] = y2; res[10] = z2; res[11] = 0;
+  res[12] = -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]);
+  res[13] = -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]);
+  res[14] = -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]);
+  res[15] = 1;
+  return res;
 }
 
 const BAR_COUNT = 64;
@@ -137,6 +137,12 @@ export function Spectrum3D({ getSpectrum }: Spectrum3DProps) {
     time: WebGLUniformLocation | null;
   } | null>(null);
   const startTimeRef = useRef(Date.now());
+
+  // Persistent buffers for render loop to avoid garbage collection churn
+  const projRef = useRef(new Float32Array(16));
+  const viewRef = useRef(new Float32Array(16));
+  const smoothedRef = useRef(new Float32Array(BAR_COUNT));
+  const heightsRef = useRef(new Float32Array(BAR_COUNT * 4));
 
   const init = useCallback(() => {
     const canvas = canvasRef.current;
@@ -242,41 +248,51 @@ export function Spectrum3D({ getSpectrum }: Spectrum3DProps) {
       if (!gl || !uniformsRef.current || !buffersRef.current) return;
 
       const spectrum = getSpectrum();
-      const freqs = spectrum ? Array.from(spectrum) : [];
+      if (!spectrum) {
+        // Zero out if no spectrum to avoid freezing visualizer
+        smoothedRef.current.fill(0);
+        heightsRef.current.fill(0);
+      } else {
+        const freqs = spectrum; // Use the Float32Array directly
 
-      // Smooth and reduce FFT bins to BAR_COUNT
-      const smoothed = new Float32Array(BAR_COUNT);
-      const binsPerBar = Math.max(1, Math.floor(freqs.length / BAR_COUNT));
-      for (let i = 0; i < BAR_COUNT; i++) {
-        let sum = 0;
-        let count = 0;
-        for (let j = 0; j < binsPerBar; j++) {
-          const idx = i * binsPerBar + j;
-          if (idx < freqs.length) {
-            const db = freqs[idx];
-            // Convert dB-ish FFT values (usually -100..0) to 0..1
-            const normalized = Math.max(0, Math.min(1, (db + 100) / 80));
-            sum += normalized;
-            count++;
+        // Smooth and reduce FFT bins to BAR_COUNT
+        const smoothed = smoothedRef.current;
+        const binsPerBar = Math.max(1, Math.floor(freqs.length / BAR_COUNT));
+        for (let i = 0; i < BAR_COUNT; i++) {
+          let sum = 0;
+          let count = 0;
+          for (let j = 0; j < binsPerBar; j++) {
+            const idx = i * binsPerBar + j;
+            if (idx < freqs.length) {
+              const db = freqs[idx];
+              // Convert dB-ish FFT values (usually -100..0) to 0..1
+              const normalized = Math.max(0, Math.min(1, (db + 100) / 80));
+              sum += normalized;
+              count++;
+            }
           }
+          smoothed[i] = count > 0 ? sum / count : 0;
         }
-        smoothed[i] = count > 0 ? sum / count : 0;
-      }
 
-      // Update heights buffer
-      const newHeights: number[] = [];
-      for (let i = 0; i < BAR_COUNT; i++) {
-        const h = smoothed[i] * 0.7; // Scale to fit view
-        newHeights.push(0, 0, h, h);
+        // Update heights buffer in-place
+        const heights = heightsRef.current;
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const h = smoothed[i] * 0.7; // Scale to fit view
+          const base = i * 4;
+          heights[base] = 0;
+          heights[base + 1] = 0;
+          heights[base + 2] = h;
+          heights[base + 3] = h;
+        }
       }
 
       gl.bindBuffer(gl.ARRAY_BUFFER, buffersRef.current.height);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(newHeights));
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, heightsRef.current);
 
-      // Matrices
+      // Matrices using persistent buffers
       const aspect = canvas.width / canvas.height;
-      const proj = perspective(Math.PI / 4, aspect, 0.1, 100);
-      const view = lookAt([0, 0.3, 1.2], [0, 0.15, 0], [0, 1, 0]);
+      const proj = perspective(Math.PI / 4, aspect, 0.1, 100, projRef.current);
+      const view = lookAt([0, 0.3, 1.2], [0, 0.15, 0], [0, 1, 0], viewRef.current);
 
       gl.uniformMatrix4fv(uniformsRef.current.projection, false, proj);
       gl.uniformMatrix4fv(uniformsRef.current.view, false, view);
