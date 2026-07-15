@@ -1,0 +1,3 @@
+## 2025-05-15 - Maintaining Sorted Invariants for High-Frequency Lookups
+**Learning:** High-frequency functions in the audio engine (like automation interpolation) must avoid memory allocations (like `[...points]`) and expensive operations (like `sort()`) on every call. Moving sorting to the store level (e.g., in `addAutomationPoint`, `updateAutomationPoint`, and `loadSession`) and using binary search ($O(\log N)$) for segment lookup is a mandatory pattern for audio-rate path code.
+**Action:** Always maintain sorted data at the store level for any time-series data and use binary search for lookups with zero array allocations in high-frequency loops.

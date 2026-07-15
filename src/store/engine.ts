@@ -159,6 +159,9 @@ export type AutomationTarget =
 export interface AutomationLane {
   id: string;
   target: AutomationTarget;
+  // NOTE: points must always be kept sorted by position (0..1)
+  // this invariant is enforced by addAutomationPoint and updateAutomationPoint
+  // and checked during loadSession.
   points: AutomationPoint[];
   enabled: boolean;
   min: number;
@@ -2027,7 +2030,10 @@ export const useEngineStore = create<EngineState>()((set, get) => ({
               nudge: Array.from({ length: state.tracks.length }, (_, trackIdx) =>
                 Array(data.totalSteps).fill(0).map((_, stepIdx) => p.nudge?.[trackIdx]?.[stepIdx] ?? 0)
               ),
-              automation: p.automation ?? [],
+              automation: (p.automation ?? []).map((lane) => ({
+                ...lane,
+                points: [...lane.points].sort((a, b) => a.position - b.position),
+              })),
               macros: [],
             }))
           : state.patterns,

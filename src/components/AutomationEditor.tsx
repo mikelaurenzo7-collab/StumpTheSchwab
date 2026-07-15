@@ -257,9 +257,8 @@ function AutomationLaneItem({
     ctx.lineWidth = 2;
     ctx.beginPath();
 
-    const sortedPoints = [...lane.points].sort((a, b) => a.position - b.position);
-
-    sortedPoints.forEach((point, i) => {
+    // The store maintains the sorted invariant for points.
+    lane.points.forEach((point, i) => {
       const x = point.position * width;
       const normalized = (point.value - lane.min) / (lane.max - lane.min);
       const y = height - normalized * height;
@@ -274,7 +273,7 @@ function AutomationLaneItem({
     ctx.stroke();
 
     // Draw points
-    sortedPoints.forEach((point) => {
+    lane.points.forEach((point) => {
       const x = point.position * width;
       const normalized = (point.value - lane.min) / (lane.max - lane.min);
       const y = height - normalized * height;
