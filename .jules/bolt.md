@@ -1,0 +1,3 @@
+## 2025-07-03 - Discrepancy Audits and Audio-Loop Optimization
+**Learning:** Documented performance optimizations in memory or git history can sometimes be lost or reverted in subsequent iterations. High-frequency audio scheduling paths (like `interpolateAutomation` in `useAudioEngine.ts` executing on every tick) are extremely sensitive to garbage collection pressure and CPU churn caused by O(N log N) array copying/sorting (`[...points].sort()`) and O(N) linear search.
+**Action:** Always perform a baseline audit of critical path code. Maintain sorted state invariants at the store/write level (such as sorting on point addition or session loading), and utilize allocation-free O(log N) binary search for segment lookups in high-frequency rendering or audio scheduler loops.
