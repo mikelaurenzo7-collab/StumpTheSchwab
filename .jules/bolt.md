@@ -1,0 +1,3 @@
+## 2026-07-20 - [Defensive Binary Search in Automation Interpolation]
+**Learning:** Real-time audio engines require high-frequency interpolation algorithms to be extremely optimized. However, relying purely on state invariants (e.g., that point arrays are kept pre-sorted in the store) can introduce vulnerabilities if new developer actions or session-loading pathways inadvertently bypass those invariants.
+**Action:** Implement O(N) allocation-free sortedness checks before executing O(log N) binary search. If sorted, proceed with zero-allocation lookups; if unsorted, fall back to a safe sorted copy in O(N log N) time complexity. This ensures 100% execution safety while maintaining top-tier performance for the common path.

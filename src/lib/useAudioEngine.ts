@@ -275,23 +275,47 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+// Optimized using O(log N) binary search with zero array allocations,
+// featuring a fast O(N) defensive check and sorting fallback for maximum safety.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
-  if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
-      const t = (b.position - a.position < 1e-9)
-        ? 0
-        : (position - a.position) / (b.position - a.position);
-      return a.value + t * (b.value - a.value);
+  const len = points.length;
+  if (len === 0) return null;
+
+  // Defensive O(N) check: verify points are already sorted.
+  // In the common case where points are sorted, this is extremely fast and allocates no memory.
+  let isSorted = true;
+  for (let i = 0; i < len - 1; i++) {
+    if (points[i].position > points[i + 1].position) {
+      isSorted = false;
+      break;
     }
   }
-  return null;
+
+  const pts = isSorted ? points : [...points].sort((a, b) => a.position - b.position);
+
+  if (position <= pts[0].position) return pts[0].value;
+  if (position >= pts[len - 1].position) return pts[len - 1].value;
+
+  // Binary search to find the segment indices containing `position`
+  let low = 0;
+  let high = len - 2;
+  let index = 0;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (pts[mid].position <= position) {
+      index = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  const a = pts[index];
+  const b = pts[index + 1];
+  const denom = b.position - a.position;
+  const t = denom < 1e-9 ? 0 : (position - a.position) / denom;
+  return a.value + t * (b.value - a.value);
 }
 
 // Schedule a sample-accurate automation value onto the appropriate AudioParam.
