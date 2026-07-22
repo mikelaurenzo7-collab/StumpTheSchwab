@@ -1,0 +1,3 @@
+## 2026-07-17 - WebGL Spectrum3D Allocation Churn Elimination
+**Learning:** Continuous array and typed array allocations inside high-frequency render loops (60+ FPS `requestAnimationFrame` loops) generate immense Garbage Collection (GC) pressure, leading to micro-stuttering (jank). Converting typed arrays using `Array.from` or creating new matrix instances on every frame is highly inefficient.
+**Action:** Use React `useRef` to pre-allocate persistent `Float32Array` buffers for calculations (`smoothed`, dynamic rendering buffers). Additionally, adapt utility functions (like `perspective` and `lookAt` matrices) to support an optional `out` param, writing results directly in-place and eliminating per-frame heap allocations entirely.
