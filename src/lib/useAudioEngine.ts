@@ -273,24 +273,52 @@ function routeModLfo(
 }
 
 // ── Automation helpers ──────────────────────────────────────────────────────
-// Linear interpolation between sorted automation points at a normalized
-// position (0..1). Returns null if there are no points.
+// High-performance interpolation between automation points at a normalized position (0..1).
+// Employs a fast O(N) allocation-free check to verify if the points array is already sorted.
+// If sorted (the happy path), it bypasses copying and sorting.
+// Uses an O(log N) binary search to locate the active segment with zero object allocations,
+// which prevents layout thrashing, main thread lag, and GC pressure in the audio clock callback.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
+  const len = points.length;
+  if (len === 0) return null;
+  if (len === 1) return points[0].value;
+
+  // O(N) allocation-free sorted check to maintain high-performance path
+  let isSorted = true;
+  for (let i = 0; i < len - 1; i++) {
+    if (points[i].position > points[i + 1].position) {
+      isSorted = false;
+      break;
+    }
+  }
+
+  const sorted = isSorted ? points : [...points].sort((a, b) => a.position - b.position);
+
   if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
+  const last = sorted[len - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
+
+  // Binary search (O(log N)) to locate the active segment
+  let low = 0;
+  let high = len - 2;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const a = sorted[mid];
+    const b = sorted[mid + 1];
+
+    if (position < a.position) {
+      high = mid - 1;
+    } else if (position > b.position) {
+      low = mid + 1;
+    } else {
       const t = (b.position - a.position < 1e-9)
         ? 0
         : (position - a.position) / (b.position - a.position);
       return a.value + t * (b.value - a.value);
     }
   }
+
   return null;
 }
 
