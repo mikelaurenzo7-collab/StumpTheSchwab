@@ -1,0 +1,3 @@
+## 2026-07-26 - [Allocation-Free Sorted Check & Binary Search in Automation Interpolation]
+**Learning:** High-frequency audio thread loop functions like `interpolateAutomation` are extremely sensitive to garbage collection overhead and linear array scanning. By implementing an allocation-free $O(N)$ check, we can avoid array clones and sorts on already sorted datasets (the typical happy path). Combining this with an $O(\log N)$ binary search instead of an $O(N)$ linear segment lookup yields a major performance boost for high-density automation curves.
+**Action:** Always maintain or check for sorted order in high-frequency timeline array handlers and leverage binary search to ensure smooth, click-free audio and visual rendering.
