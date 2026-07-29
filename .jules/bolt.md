@@ -1,0 +1,3 @@
+## 2026-07-24 - [Avoid Array Allocation and Sort in Hot Audio Loops]
+**Learning:** High-frequency rendering or audio scheduling functions (like `interpolateAutomation`) can easily suffer from regressions where array copying (`[...points]`) and `.sort()` operations are introduced. In-place checking for sorted status avoids these memory allocations completely on the happy path, and using binary search (`O(log N)`) instead of linear scan (`O(N)`) reduces algorithmic complexity.
+**Action:** Always maintain sorted invariants at the state store level, verify the sorted order with an allocation-free `isSorted` loop, and use binary search for interval lookup in audio-rate paths.
