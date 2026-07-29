@@ -277,21 +277,41 @@ function routeModLfo(
 // position (0..1). Returns null if there are no points.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
   if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
+
+  // Check if points is already sorted to avoid copying and sorting (allocation-free check)
+  let isSorted = true;
+  for (let i = 0; i < points.length - 1; i++) {
+    if (points[i].position > points[i + 1].position) {
+      isSorted = false;
+      break;
+    }
+  }
+
+  // If already sorted (happy path), use the points array directly, avoiding array cloning and sorting churn
+  const sorted = isSorted ? points : [...points].sort((a, b) => a.position - b.position);
+
   if (position <= sorted[0].position) return sorted[0].value;
   const last = sorted[sorted.length - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
-      const t = (b.position - a.position < 1e-9)
-        ? 0
-        : (position - a.position) / (b.position - a.position);
-      return a.value + t * (b.value - a.value);
+
+  // Binary search to find the correct segment [low, low + 1] (O(log N) lookup, zero-allocations)
+  let low = 0;
+  let high = sorted.length - 1;
+  while (low < high - 1) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid].position <= position) {
+      low = mid;
+    } else {
+      high = mid;
     }
   }
-  return null;
+
+  const a = sorted[low];
+  const b = sorted[low + 1];
+  const t = (b.position - a.position < 1e-9)
+    ? 0
+    : (position - a.position) / (b.position - a.position);
+  return a.value + t * (b.value - a.value);
 }
 
 // Schedule a sample-accurate automation value onto the appropriate AudioParam.
