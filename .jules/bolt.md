@@ -1,0 +1,3 @@
+## 2026-07-30 - Baseline Audits and Regression Detection
+**Learning:** Performance-critical paths can quietly regress or revert to legacy algorithms (e.g. O(N log N) sorting + O(N) linear scans instead of binary search in `interpolateAutomation`) during feature integration. Auditing high-frequency audio or UI rendering paths with custom-built local benchmark tools exposes these silent bottlenecks instantly.
+**Action:** Always write a lightweight custom Node.js benchmark to profile suspect functions at scale (e.g., 1,000,000 iterations) under different input conditions before making assumption-based optimizations.
