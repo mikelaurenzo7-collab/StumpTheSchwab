@@ -275,22 +275,47 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+// Uses an O(N) allocation-free sorted check to bypass sorting, and performs
+// lookup via O(log N) binary search for speed and zero memory overhead.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
   if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
+
+  // O(N) allocation-free check to see if points are already sorted by position
+  let isSorted = true;
+  for (let i = 0; i < points.length - 1; i++) {
+    if (points[i].position > points[i + 1].position) {
+      isSorted = false;
+      break;
+    }
+  }
+
+  // Fallback to sorting only if they are not already sorted (happy-path is 100% sorted)
+  const sorted = isSorted ? points : [...points].sort((a, b) => a.position - b.position);
+
   if (position <= sorted[0].position) return sorted[0].value;
   const last = sorted[sorted.length - 1];
   if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
+
+  // Binary search to find the interpolation segment in O(log N) time
+  let low = 0;
+  let high = sorted.length - 2;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const a = sorted[mid];
+    const b = sorted[mid + 1];
+
     if (position >= a.position && position <= b.position) {
       const t = (b.position - a.position < 1e-9)
         ? 0
         : (position - a.position) / (b.position - a.position);
       return a.value + t * (b.value - a.value);
+    } else if (position < a.position) {
+      high = mid - 1;
+    } else {
+      low = mid + 1;
     }
   }
+
   return null;
 }
 

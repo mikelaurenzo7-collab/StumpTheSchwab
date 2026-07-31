@@ -257,7 +257,18 @@ function AutomationLaneItem({
     ctx.lineWidth = 2;
     ctx.beginPath();
 
-    const sortedPoints = [...lane.points].sort((a, b) => a.position - b.position);
+    // O(N) allocation-free sorted check to bypass sorting. If points aren't sorted,
+    // we fall back to sorting. This ensures robust visual rendering during interactive editing
+    // while maintaining high performance and zero allocations in the happy path.
+    let isSorted = true;
+    for (let i = 0; i < lane.points.length - 1; i++) {
+      if (lane.points[i].position > lane.points[i + 1].position) {
+        isSorted = false;
+        break;
+      }
+    }
+
+    const sortedPoints = isSorted ? lane.points : [...lane.points].sort((a, b) => a.position - b.position);
 
     sortedPoints.forEach((point, i) => {
       const x = point.position * width;
