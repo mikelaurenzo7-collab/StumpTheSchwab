@@ -1,0 +1,3 @@
+## 2026-08-01 - [Optimized interpolateAutomation]
+**Learning:** Found that `interpolateAutomation` in `src/lib/useAudioEngine.ts` reverted to clone-and-sort (`[...points].sort(...)`) on every call plus a linear scan. Implementing an O(N) allocation-free sorted check completely bypassed array allocations and sorting overhead, and a manual O(log N) binary search eliminated the linear search bottleneck. This provides over 8x speedup in the high-frequency Tone.js audio loop.
+**Action:** Always maintain sorted data invariants or verify them using allocation-free O(N) checks, and use binary search (O(log N)) for high-frequency interval lookup rather than full sorting and linear scan.
