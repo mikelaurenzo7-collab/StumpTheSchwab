@@ -275,22 +275,57 @@ function routeModLfo(
 // ── Automation helpers ──────────────────────────────────────────────────────
 // Linear interpolation between sorted automation points at a normalized
 // position (0..1). Returns null if there are no points.
+// PERFORMANCE OPTIMIZATION (Bolt):
+// 1. Added allocation-free O(N) check to see if automation points are already sorted.
+//    This skips cloning and sorting in the happy path where points are already sorted.
+// 2. Replaced the O(N) linear search for segment lookup with an O(log N) manual binary search.
+// This achieves significant speedup during high-frequency audio playback scheduling.
 function interpolateAutomation(points: AutomationPoint[], position: number): number | null {
-  if (points.length === 0) return null;
-  const sorted = [...points].sort((a, b) => a.position - b.position);
-  if (position <= sorted[0].position) return sorted[0].value;
-  const last = sorted[sorted.length - 1];
-  if (position >= last.position) return last.value;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i];
-    const b = sorted[i + 1];
-    if (position >= a.position && position <= b.position) {
-      const t = (b.position - a.position < 1e-9)
-        ? 0
-        : (position - a.position) / (b.position - a.position);
-      return a.value + t * (b.value - a.value);
+  const len = points.length;
+  if (len === 0) return null;
+  if (len === 1) return points[0].value;
+
+  // 1. Allocation-free check to see if the points are already sorted.
+  let isSorted = true;
+  for (let i = 1; i < len; i++) {
+    if (points[i].position < points[i - 1].position) {
+      isSorted = false;
+      break;
     }
   }
+
+  // 2. Fall back to sorting only if points are not sorted, else reuse the array
+  const sorted = isSorted ? points : [...points].sort((a, b) => a.position - b.position);
+
+  // 3. Fast check for out-of-bounds positions.
+  if (position <= sorted[0].position) return sorted[0].value;
+  if (position >= sorted[len - 1].position) return sorted[len - 1].value;
+
+  // 4. Manual binary search to find the correct segment [low, high]
+  let low = 0;
+  let high = len - 1;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const pt = sorted[mid];
+
+    if (position < pt.position) {
+      high = mid - 1;
+    } else if (position > pt.position) {
+      // Check if we found the enclosing interval
+      if (mid < len - 1 && position <= sorted[mid + 1].position) {
+        const nextPt = sorted[mid + 1];
+        const t = (nextPt.position - pt.position < 1e-9)
+          ? 0
+          : (position - pt.position) / (nextPt.position - pt.position);
+        return pt.value + t * (nextPt.value - pt.value);
+      }
+      low = mid + 1;
+    } else {
+      return pt.value;
+    }
+  }
+
   return null;
 }
 
