@@ -257,7 +257,17 @@ function AutomationLaneItem({
     ctx.lineWidth = 2;
     ctx.beginPath();
 
-    const sortedPoints = [...lane.points].sort((a, b) => a.position - b.position);
+    // PERFORMANCE OPTIMIZATION (Bolt):
+    // Bypass cloning and sorting if the points are already sorted.
+    let isSorted = true;
+    const len = lane.points.length;
+    for (let i = 1; i < len; i++) {
+      if (lane.points[i].position < lane.points[i - 1].position) {
+        isSorted = false;
+        break;
+      }
+    }
+    const sortedPoints = isSorted ? lane.points : [...lane.points].sort((a, b) => a.position - b.position);
 
     sortedPoints.forEach((point, i) => {
       const x = point.position * width;
